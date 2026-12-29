@@ -1,0 +1,205 @@
+package hls
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+)
+
+func TestParseSamples(t *testing.T) {
+	dir := os.Getenv("HLS_SAMPLES")
+	if dir == "" {
+		t.Skip("HLS_SAMPLES not set")
+	}
+	// Master (cinefy)
+	raw, err := os.ReadFile(filepath.Join(dir, "cinefy.m3u8"))
+	if err != nil {
+		t.Skip(err)
+	}
+	m, err := ParseMaster(string(raw), "https://playlist.playback.cinefy.live/f0a5bb4df9cd/us-east-1/api/video/v1/us-east-1.814022331954.channel.Yj2Z5uiLSrlU.m3u8")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fmt.Printf("master cinefy: variants=%d media=%d session=%d version=%d\n", len(m.Variants), len(m.Media), len(m.SessionData), m.Version)
+	if len(m.Variants) == 0 {
+		t.Fatal("no variants")
+	}
+	for _, v := range m.Variants[:min(2, len(m.Variants))] {
+		fmt.Printf("  variant bw=%d %dx%d fps=%.2f codecs=%s audio=%s uri=%.80s...\n", v.Bandwidth, v.Width, v.Height, v.FrameRate, v.Codecs, v.Audio, v.URI)
+	}
+	// Media with prefetch (cinefy)
+	raw, err = os.ReadFile(filepath.Join(dir, "cinefy_var.m3u8"))
+	if err == nil {
+		p, err := ParseMedia(string(raw), "https://video.playback.cinefy.live/x/v1/playlist/abc.m3u8", m.ImportedVars)
+		if err != nil {
+			t.Fatal(err)
+		}
+		fmt.Printf("cinefy media: segs=%d prefetch=%d parts=%d trailing=%d live=%v target=%.1f pdt=%v lastEnd=%v keys=%d\n", len(p.Segments), len(p.Prefetch), func() int {
+			n := 0
+			for _, s := range p.Segments {
+				n += len(s.Parts)
+			}
+			return n
+		}(), len(p.TrailingParts), p.Live(), p.TargetDuration, p.LastPDT.Format("15:04:05.000"), p.LastPDTEnd.Format("15:04:05.000"), len(p.Keys))
+		if len(p.Segments) > 0 {
+			s := p.Segments[0]
+			fmt.Printf("  seg0 msn=%d dur=%.3f pdt=%v url=%.60s...\n", s.Sequence, s.Duration, s.ProgramDateTime.Format("15:04:05.000"), s.URI)
+		}
+		for i, pf := range p.Prefetch {
+			fmt.Printf("  prefetch[%d] disc=%v %.70s...\n", i, pf.Discontinuity, pf.URI)
+		}
+	}
+	// LL-HLS (mux)
+	raw, err = os.ReadFile(filepath.Join(dir, "mux_var.m3u8"))
+	if err == nil {
+		p, err := ParseMedia(string(raw), "https://manifest.example/v/rendition.m3u8?x=1", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		fmt.Printf("mux media: segs=%d partsTrailing=%d hints=%d reports=%d live=%v target=%.2f partTarget=%.3f block=%v hold=%.3f partHold=%.3f map=%v\n", len(p.Segments), len(p.TrailingParts), len(p.PreloadHints), len(p.RenditionReports), p.Live(), p.TargetDuration, p.PartTarget, p.ServerControl != nil && p.ServerControl.CanBlockReload, p.HoldBack, p.ServerControl.PartHoldBack, p.Map != nil)
+		for _, tr := range p.TrailingParts {
+			fmt.Printf("  trailing part msn=%d idx=%d dur=%.2f indep=%v pdt=%s url=%.50s...\n", tr.Sequence, tr.PartIndex, tr.Duration, tr.Independent, tr.ProgramDateTime.Format("15:04:05.000"), tr.URI)
+		}
+		for _, h := range p.PreloadHints {
+			fmt.Printf("  hint type=%s rangeStart=%d hasLen=%v len=%d url=%.50s...\n", h.Type, h.RangeStart, h.HasRangeLen, h.RangeLength, h.URI)
+		}
+		for _, s := range p.Segments {
+			if len(s.Parts) > 0 {
+				fmt.Printf("  seg msn=%d parts=%d firstPartMSN=%d idx=%d pdt=%s\n", s.Sequence, len(s.Parts), s.Parts[0].Sequence, s.Parts[0].PartIndex, s.ProgramDateTime.Format("15:04:05.000"))
+			}
+		}
+	}
+}
+
+func TestInlineLikes(t *testing.T) {
+	raw := "#EXTM3U\n#EXT-X-VERSION:9\n#EXT-X-DEFINE:NAME=\"cdn\",VALUE=\"https://cdn.example\"\n" +
+		"#EXT-X-TARGETDURATION:4\n#EXT-X-MEDIA-SEQUENCE:100\n" +
+		"#EXT-X-SERVER-CONTROL:CAN-BLOCK-RELOAD=YES,PART-HOLD-BACK=1.5,HOLD-BACK=8\n" +
+		"#EXT-X-PART-INF:PART-TARGET=0.5\n#EXT-X-MAP:URI=\"${cdn}/init.mp4\",BYTERANGE=\"720@0\"\n" +
+		"#EXT-X-KEY:METHOD=AES-128,URI=\"key.bin\",IV=0x000102030405060708090A0B0C0D0E0F\n" +
+		"#EXT-X-PROGRAM-DATE-TIME:2026-01-01T00:00:00.000Z\n" +
+		"#EXT-X-PART:DURATION=0.5,URI=\"p0.m4s\",BYTERANGE=\"100@720\",INDEPENDENT=YES\n" +
+		"#EXT-X-PART:DURATION=0.5,URI=\"p0.m4s\",BYTERANGE=\"120\"\n" +
+		"#EXTINF:1.0,\nseg100.m4s\n" +
+		"#EXT-X-PART:DURATION=0.5,URI=\"p2.m4s\",INDEPENDENT=YES\n" +
+		"#EXT-X-PRELOAD-HINT:TYPE=PART,URI=\"p3.m4s\",BYTERANGE-START=0\n" +
+		"#EXT-X-RENDITION-REPORT:URI=\"low.m3u8\",LAST-MSN=101,LAST-PART=0\n"
+	pl, err := ParseMedia(raw, "https://origin.example/live/high.m3u8?token=x", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pl.Version != 9 || pl.TargetDuration != 4 || pl.MediaSequence != 100 || pl.PartTarget != 0.5 {
+		t.Fatalf("header fields wrong: %+v", pl)
+	}
+	if pl.ServerControl == nil || !pl.ServerControl.CanBlockReload || pl.ServerControl.PartHoldBack != 1.5 || pl.ServerControl.HoldBack != 8 {
+		t.Fatalf("server control: %+v", pl.ServerControl)
+	}
+	if pl.Map == nil || pl.Map.URI != "https://cdn.example/init.mp4" || pl.Map.ByteRange == nil || *pl.Map.ByteRange != (ByteRange{0, 720}) {
+		t.Fatalf("map: %+v", pl.Map)
+	}
+	if len(pl.Segments) != 1 || pl.Segments[0].Sequence != 100 || pl.Segments[0].URI != "https://origin.example/live/seg100.m4s" {
+		t.Fatalf("segments: %+v", pl.Segments)
+	}
+	seg := pl.Segments[0]
+	if len(seg.Parts) != 2 {
+		t.Fatalf("parts=%d", len(seg.Parts))
+	}
+	if seg.Parts[0].ByteRange == nil || *seg.Parts[0].ByteRange != (ByteRange{720, 100}) || !seg.Parts[0].Independent || seg.Parts[0].Sequence != 100 || seg.Parts[0].PartIndex != 0 {
+		t.Fatalf("part0: %+v", seg.Parts[0])
+	}
+	if seg.Parts[1].ByteRange == nil || *seg.Parts[1].ByteRange != (ByteRange{820, 120}) || seg.Parts[1].PartIndex != 1 {
+		t.Fatalf("part1: %+v", seg.Parts[1])
+	}
+	if !seg.ProgramDateTime.Equal(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)) {
+		t.Fatalf("segment PDT=%v", seg.ProgramDateTime)
+	}
+	if seg.Parts[1].ProgramDateTime.Sub(seg.Parts[0].ProgramDateTime) != 500*time.Millisecond {
+		t.Fatalf("part PDT offset wrong: %v -> %v", seg.Parts[0].ProgramDateTime, seg.Parts[1].ProgramDateTime)
+	}
+	if seg.Key == nil || seg.Key.Method != "AES-128" || seg.Key.URI != "https://origin.example/live/key.bin" || seg.Key.IV == "" {
+		t.Fatalf("key: %+v", seg.Key)
+	}
+	if len(pl.TrailingParts) != 1 || pl.TrailingParts[0].Sequence != 101 || pl.TrailingParts[0].PartIndex != 0 || !pl.TrailingParts[0].Independent {
+		t.Fatalf("trailing parts: %+v", pl.TrailingParts)
+	}
+	if len(pl.PreloadHints) != 1 || !pl.PreloadHints[0].HasRangeStart || pl.PreloadHints[0].RangeStart != 0 {
+		t.Fatalf("hints: %+v", pl.PreloadHints)
+	}
+	if len(pl.RenditionReports) != 1 || pl.RenditionReports[0].LastMSN != 101 || !pl.RenditionReports[0].HasPart || pl.RenditionReports[0].URI != "https://origin.example/live/low.m3u8" {
+		t.Fatalf("rendition reports: %+v", pl.RenditionReports)
+	}
+	if !pl.Live() || !pl.HasParts() {
+		t.Fatal("expected live LL-HLS")
+	}
+	if pl.Segments[len(pl.Segments)-1].ProgramDateTime.IsZero() {
+		t.Fatal("PDT derivation missing")
+	}
+}
+
+func TestAttrAndSubstitution(t *testing.T) {
+	attrs := ParseAttrs(`BANDWIDTH=1234,CODECS="avc1.64002a,mp4a.40.2",RESOLUTION=1920x1080,FRAME-RATE=59.94,X="a,b=c"`)
+	if attrs["CODECS"] != "avc1.64002a,mp4a.40.2" || attrs["X"] != "a,b=c" || attrs["FRAME-RATE"] != "59.94" || attrs["BANDWIDTH"] != "1234" {
+		t.Fatalf("attrs=%v", attrs)
+	}
+	if got := Substitute("https://${h}/${p}?x=${missing}", map[string]string{"h": "cdn", "p": "a.m4s"}); got != "https://cdn/a.m4s?x=${missing}" {
+		t.Fatalf("subst=%q", got)
+	}
+	if got := Resolve("https://a.example/x/y.m3u8?t=1", "../z/seg.ts"); got != "https://a.example/z/seg.ts" {
+		t.Fatalf("resolve=%q", got)
+	}
+}
+
+func TestDateRanges(t *testing.T) {
+	raw := "#EXTM3U\n#EXT-X-VERSION:8\n#EXT-X-TARGETDURATION:4\n#EXT-X-MEDIA-SEQUENCE:1\n" +
+		"#EXT-X-DATERANGE:ID=\"ad-1\",CLASS=\"com.example.ad\",START-DATE=\"2026-01-01T00:00:00.000Z\",DURATION=30.5,PLANNED-DURATION=32,X-AD-ID=\"abc\",SCTE35-OUT=0xFC30\n" +
+		"#EXT-X-DATERANGE:ID=\"ad-1\",CLASS=\"duplicate\",START-DATE=\"2026-01-01T00:00:00.000Z\"\n" +
+		"#EXT-X-DATERANGE:ID=\"splice-2\",CLASS=\"com.example.splice\",START-DATE=\"2026-01-01T00:01:00Z\",END-DATE=\"2026-01-01T00:01:05Z\",END-ON-NEXT=YES,SCTE35-CMD=0xFC01\n" +
+		"#EXTINF:4.0,\nseg1.ts\n#EXT-X-ENDLIST\n"
+	pl, err := ParseMedia(raw, "https://example.com/live/index.m3u8", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(pl.DateRanges) != 2 {
+		t.Fatalf("date ranges=%d want 2 (duplicate ID must be ignored): %+v", len(pl.DateRanges), pl.DateRanges)
+	}
+	d := pl.DateRanges[0]
+	if d.ID != "ad-1" || d.Class != "com.example.ad" || !d.HasStart || d.Duration != 30.5 || !d.HasDuration || d.PlannedDuration != 32 || !d.HasPlanned {
+		t.Errorf("daterange0=%+v", d)
+	}
+	if d.StartDate.Format(time.RFC3339Nano) != "2026-01-01T00:00:00Z" || d.ClientAttrs["X-AD-ID"] != "abc" || d.SCTE35Out != "0xFC30" {
+		t.Errorf("daterange0 dates/attrs=%+v", d)
+	}
+	d2 := pl.DateRanges[1]
+	if !d2.EndOnNext || !d2.HasEnd || d2.EndDate.Sub(d2.StartDate) != 5*time.Second || d2.SCTE35Cmd != "0xFC01" {
+		t.Errorf("daterange1=%+v", d2)
+	}
+}
+
+func TestTwitchPrefetchAndMetadata(t *testing.T) {
+	raw := "#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:2\n#EXT-X-MEDIA-SEQUENCE:277\n" +
+		"#EXT-X-TWITCH-LIVE-SEQUENCE:277\n#EXT-X-TWITCH-ELAPSED-SECS:554.000\n#EXT-X-TWITCH-TOTAL-SECS:586.000\n" +
+		"#EXTINF:2.000,live\nseg1.ts\n" +
+		"#EXT-X-TWITCH-PREFETCH:https://cdn.example/seg2.ts?x=1\n" +
+		"#EXT-X-TWITCH-PREFETCH:seg3.ts\n"
+	pl, err := ParseMedia(raw, "https://live.example/channel/index.m3u8", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(pl.Segments) != 1 || len(pl.Prefetch) != 2 {
+		t.Fatalf("segments=%d prefetch=%d want 1/2", len(pl.Segments), len(pl.Prefetch))
+	}
+	if pl.PrefetchTag != "#EXT-X-TWITCH-PREFETCH" {
+		t.Errorf("prefetch tag=%q", pl.PrefetchTag)
+	}
+	if pl.TwitchLiveSequence != 277 || pl.TwitchElapsedSecs != 554 || pl.TwitchTotalSecs != 586 {
+		t.Errorf("twitch metadata live=%d elapsed=%v total=%v", pl.TwitchLiveSequence, pl.TwitchElapsedSecs, pl.TwitchTotalSecs)
+	}
+	if pl.Prefetch[0].URI != "https://cdn.example/seg2.ts?x=1" || pl.Prefetch[1].URI != "https://live.example/channel/seg3.ts" {
+		t.Errorf("prefetch URIs=%+v", pl.Prefetch)
+	}
+	if len(pl.UnknownTags) != 0 {
+		t.Errorf("Twitch tags reported as unknown: %v", pl.UnknownTags)
+	}
+}
