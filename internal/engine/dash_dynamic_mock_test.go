@@ -1,10 +1,12 @@
 package engine
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/binary"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -857,6 +859,36 @@ func TestStaticDASHThumbnails(t *testing.T) {
 	}
 	if !found {
 		t.Errorf("Images / Thumbnails feature missing: %+v", snap.Features)
+	}
+	if len(snap.Previews) != 2 {
+		t.Fatalf("preview frames=%d want 2", len(snap.Previews))
+	}
+	pv := snap.Previews[0]
+	if pv.Kind != "image" || pv.Mime != "image/jpeg" || pv.Width != 64 || pv.Height != 36 ||
+		pv.TileCols != 2 || pv.TileRows != 2 || !strings.Contains(pv.VariantName, "thumb") || !bytes.Equal(pv.Data, jpg) {
+		t.Errorf("preview frame wrong: %+v dataLen=%d", pv, len(pv.Data))
+	}
+	if pv.Bytes != int64(len(jpg)) || pv.Sequence == 0 {
+		t.Errorf("preview metadata wrong: %+v", pv)
+	}
+	rawJSON, err := json.Marshal(snap)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Contains(rawJSON, []byte("\"Data\"")) {
+		t.Errorf("preview raw bytes leaked into JSON export")
+	}
+	if !bytes.Contains(rawJSON, []byte(`"previews"`)) || !bytes.Contains(rawJSON, []byte(`"tile_cols":2`)) {
+		t.Errorf("preview metadata missing from JSON export")
+	}
+	foundPreviewFeat := false
+	for _, f := range snap.Features {
+		if f.Name == "Preview frames" && f.Status == "yes" && strings.Contains(f.Detail, "2 image frame") {
+			foundPreviewFeat = true
+		}
+	}
+	if !foundPreviewFeat {
+		t.Errorf("Preview frames feature missing: %+v", snap.Features)
 	}
 	for _, is := range snap.Issues {
 		if is.Severity == model.SevError || is.Severity == model.SevWarn {

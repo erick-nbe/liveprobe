@@ -342,6 +342,7 @@ type VariantSpec struct {
 	AvailabilityCmp bool    `json:"availability_complete"`
 	DRM             string  `json:"drm,omitempty"`
 	TargetDuration  float64 `json:"target_duration,omitempty"`
+	ThumbnailTile   string  `json:"thumbnail_tile,omitempty"`
 }
 
 // VariantSnapshot is the UI/report representation of a variant.
@@ -516,6 +517,27 @@ type ABRReport struct {
 	Summary    string           `json:"summary,omitempty"`
 }
 
+// PreviewFrame is a captured image/thumbnail (or subtitle/text) cartridge that
+// the UI can render in the terminal. Data holds the original image bytes and is
+// omitted from JSON exports; metadata remains serialisable.
+type PreviewFrame struct {
+	ID          string `json:"id"`
+	VariantID   string `json:"variant_id,omitempty"`
+	VariantName string `json:"variant_name,omitempty"`
+	Kind        string `json:"kind,omitempty"` // image, text
+	URL         string `json:"url,omitempty"`
+	Mime        string `json:"mime,omitempty"`
+	Sequence    int64  `json:"sequence,omitempty"`
+	PartIndex   int    `json:"part_index,omitempty"`
+	Width       int    `json:"width,omitempty"`
+	Height      int    `json:"height,omitempty"`
+	TileCols    int    `json:"tile_cols,omitempty"`
+	TileRows    int    `json:"tile_rows,omitempty"`
+	Bytes       int64  `json:"bytes,omitempty"`
+	Text        string `json:"text,omitempty"`
+	Data        []byte `json:"-"`
+}
+
 // Snapshot is an immutable-ish copy of the engine state for the UI.
 type Snapshot struct {
 	Version   uint64            `json:"version"`
@@ -537,6 +559,7 @@ type Snapshot struct {
 	Series    []TimePoint       `json:"series"`
 	Options   OptionsView       `json:"options"`
 	ABR       ABRReport         `json:"abr"`
+	Previews  []PreviewFrame    `json:"previews,omitempty"`
 }
 
 // OptionsView is the subset of options displayed in the UI/report.

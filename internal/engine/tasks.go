@@ -50,11 +50,14 @@ type task struct {
 	latencyMs       float64
 	holdBack        float64 // HLS hold-back seconds for live latency estimate
 	headerEnc       string  // encryption method declared even if unsupported
+	preview         bool    // resource is an image/thumbnail candidate for preview
+	tile            string  // optional COLSxROWS thumbnail tile layout
 }
 
 type taskResult struct {
-	res      *model.SegmentResult
-	initData *media.InitData
+	res       *model.SegmentResult
+	initData  *media.InitData
+	imageData []byte
 }
 
 func (e *Engine) beginActive(t *task, now time.Time) {
@@ -232,6 +235,9 @@ func (e *Engine) executeTask(parent context.Context, t *task) *taskResult {
 		}
 	}
 
+	captureImage := t.preview || isImageHint(hint)
+	const maxPreviewResourceBytes = 4 << 20
+	var rawImage []byte
 	var (
 		events       []model.ChunkEvent
 		lastEvtAt    time.Duration
@@ -296,6 +302,13 @@ func (e *Engine) executeTask(parent context.Context, t *task) *taskResult {
 					abort()
 				}
 				return
+			}
+			if captureImage && len(rawImage) < maxPreviewResourceBytes {
+				need := maxPreviewResourceBytes - len(rawImage)
+				if need > len(chunk) {
+					need = len(chunk)
+				}
+				rawImage = append(rawImage, chunk[:need]...)
 			}
 			if isInit {
 				if len(rawInit) < 32<<20 {
@@ -453,7 +466,18 @@ func (e *Engine) executeTask(parent context.Context, t *task) *taskResult {
 			res.LiveLatencyMs = ageMs + t.holdBack*1000
 		}
 	}
+	if captureImage && res.Valid && len(rawImage) > 0 {
+		tr.imageData = rawImage
+	}
 	return tr
+}
+
+func isImageHint(hint string) bool {
+	switch strings.ToLower(hint) {
+	case "jpeg", "jpg", "png", "gif", "webp":
+		return true
+	}
+	return false
 }
 
 func firstNBytes(s string, n int) string {

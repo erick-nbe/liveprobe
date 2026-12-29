@@ -143,6 +143,7 @@ func dashDeclaredSpec(rep dash.Representation) model.VariantSpec {
 		Group: rep.AdaptationID, Role: rep.Role, SampleRate: rep.SampleRate, Channels: rep.Channels,
 		PeriodID: rep.PeriodID, AdaptationSetID: rep.AdaptationID, InitURL: rep.InitURL,
 		AvailabilityCmp: rep.AvailabilityComplete(), DRM: strings.Join(rep.DRM, ", "),
+		ThumbnailTile: rep.ThumbnailTile,
 	}
 	if rep.Template != nil {
 		spec.Template = rep.Template.Media
@@ -495,6 +496,13 @@ func (e *Engine) setupDASH(body []byte, meta *netx.Meta, base string) error {
 		}
 	}
 	return nil
+}
+
+func applyDASHTaskImage(t *task, rep dash.Representation) {
+	if rep.Kind == "image" || strings.HasPrefix(strings.ToLower(rep.MimeType), "image/") {
+		t.preview = true
+		t.tile = rep.ThumbnailTile
+	}
 }
 
 func (ds *dashState) registerPeriodVariants(e *Engine, periodIdx int) {
@@ -1085,6 +1093,7 @@ func (ds *dashState) scheduleActive(ctx context.Context, e *Engine, periodIdx in
 			t := newTask(model.KindSegment, vs.snap.ID, vs.snap.Name, ref.Number, 0, ref.Order, ref.URL)
 			t.rangeHdr = ref.Range
 			t.declaredDur = ref.DeclaredDur
+			applyDASHTaskImage(t, rep)
 			t.hint = hintForContainer(ref.URL)
 			if t.hint == "" {
 				t.hint = "mp4"
@@ -1494,6 +1503,7 @@ func (ds *dashState) runStatic(e *Engine, dv *dashVariant) {
 		t := newTask(model.KindSegment, vs.snap.ID, vs.snap.Name, ref.Number, 0, ref.Order, ref.URL)
 		t.rangeHdr = ref.Range
 		t.declaredDur = ref.DeclaredDur
+		applyDASHTaskImage(t, rep)
 		t.hint = hintForContainer(ref.URL)
 		if t.hint == "" {
 			if strings.Contains(strings.ToLower(rep.MimeType), "mp4") {
@@ -1545,6 +1555,7 @@ func (ds *dashState) scheduleSingleSegment(e *Engine, dv *dashVariant) {
 		return
 	}
 	t := newTask(model.KindSegment, vs.snap.ID, vs.snap.Name, 1, 0, 1, rep.BaseURL)
+	applyDASHTaskImage(t, rep)
 	t.hint = hintForContainer(rep.BaseURL)
 	if t.hint == "" {
 		if strings.Contains(strings.ToLower(rep.MimeType), "mp4") {

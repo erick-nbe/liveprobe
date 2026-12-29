@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"math"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -151,6 +152,8 @@ type Engine struct {
 	decryptedTotal int64
 	startLock      sync.Mutex
 	started        bool
+	previews       []model.PreviewFrame
+	previewBytes   int64
 }
 
 // New creates an Engine.
@@ -777,6 +780,9 @@ func (e *Engine) finishTask(t *task, tr *taskResult) {
 	if t.kind == model.KindInit && tr.initData != nil {
 		e.initCache[t.variantID+"|"+t.url+"|"+t.rangeHdr] = tr.initData
 	}
+	if len(tr.imageData) > 0 && res.Valid {
+		e.addPreviewLocked(t, res, tr.imageData)
+	}
 	if vs != nil {
 		e.applyVariantLocked(vs, t, res, tr.initData)
 		e.analyzeResultLocked(vs, t, res, tr.initData)
@@ -1372,7 +1378,118 @@ func (e *Engine) Snapshot() model.Snapshot {
 	}
 	snap.ABR = analyzeABR(snap)
 	snap.Features = abrFeature(snap.Features, snap.ABR)
+	if len(e.previews) > 0 {
+		snap.Previews = append([]model.PreviewFrame(nil), e.previews...)
+		tiled := 0
+		for _, p := range snap.Previews {
+			if p.TileCols > 1 && p.TileRows > 1 {
+				tiled++
+			}
+		}
+		det := fmt.Sprintf("%d image frame(s)", len(snap.Previews))
+		if tiled > 0 {
+			det += fmt.Sprintf(" · %d tiled thumbnail sprite(s)", tiled)
+		}
+		snap.Features = previewFeature(snap.Features, det)
+	}
 	return snap
+}
+
+func previewFeature(features []model.Feature, detail string) []model.Feature {
+	feat := model.Feature{Name: "Preview frames", Status: "yes", Detail: detail}
+	for i := range features {
+		if features[i].Name == "Preview frames" {
+			features[i] = feat
+			return features
+		}
+	}
+	return append(features, feat)
+}
+
+// addPreviewLocked stores bounded image bytes captured from a completed image
+// resource. Caller holds e.mu.
+func (e *Engine) addPreviewLocked(t *task, res *model.SegmentResult, data []byte) {
+	const maxPreviews = 32
+	const maxPreviewTotalBytes = 24 << 20
+	if len(e.previews) >= maxPreviews || e.previewBytes+int64(len(data)) > maxPreviewTotalBytes {
+		return
+	}
+	id := res.ID
+	if id == "" {
+		id = t.id
+	}
+	for _, p := range e.previews {
+		if p.ID == id {
+			return
+		}
+	}
+	var trk *model.Track
+	for i := range res.Tracks {
+		tr := &res.Tracks[i]
+		if tr.Kind == "image" || strings.HasPrefix(strings.ToLower(tr.Mime), "image/") {
+			trk = tr
+			break
+		}
+	}
+	frame := model.PreviewFrame{
+		ID: id, VariantID: t.variantID, VariantName: t.variantName, Kind: "image",
+		URL: res.FinalURL, Sequence: res.Sequence, PartIndex: res.PartIndex,
+		Bytes: int64(len(data)), Data: data,
+	}
+	if frame.URL == "" {
+		frame.URL = res.URL
+	}
+	if trk != nil {
+		frame.Mime = trk.Mime
+		frame.Width, frame.Height = trk.Width, trk.Height
+	}
+	if frame.Mime == "" && strings.HasPrefix(strings.ToLower(res.ContentType), "image/") {
+		frame.Mime = res.ContentType
+	}
+	if frame.Mime == "" {
+		frame.Mime = sniffPreviewMime(data)
+	}
+	if frame.Width == 0 || frame.Height == 0 {
+		if vs := e.variants[t.variantID]; vs != nil {
+			frame.Width, frame.Height = vs.snap.Declared.Width, vs.snap.Declared.Height
+			if frame.Mime == "" {
+				frame.Mime = vs.snap.Declared.Mime
+			}
+		}
+	}
+	if cols, rows, ok := parseTileLayout(t.tile); ok {
+		frame.TileCols, frame.TileRows = cols, rows
+	}
+	e.previews = append(e.previews, frame)
+	e.previewBytes += int64(len(data))
+}
+
+func sniffPreviewMime(d []byte) string {
+	switch {
+	case len(d) >= 3 && d[0] == 0xff && d[1] == 0xd8 && d[2] == 0xff:
+		return "image/jpeg"
+	case len(d) >= 8 && string(d[:8]) == "\x89PNG\r\n\x1a\n":
+		return "image/png"
+	case len(d) >= 6 && (string(d[:6]) == "GIF87a" || string(d[:6]) == "GIF89a"):
+		return "image/gif"
+	case len(d) >= 12 && string(d[:4]) == "RIFF" && string(d[8:12]) == "WEBP":
+		return "image/webp"
+	}
+	return ""
+}
+
+func parseTileLayout(s string) (cols, rows int, ok bool) {
+	s = strings.ToLower(strings.TrimSpace(s))
+	parts := strings.Split(s, "x")
+	if len(parts) != 2 {
+		return 0, 0, false
+	}
+	c, err1 := strconv.Atoi(strings.TrimSpace(parts[0]))
+	r, err2 := strconv.Atoi(strings.TrimSpace(parts[1]))
+	if err1 != nil || err2 != nil || c < 1 || r < 1 || c > 64 || r > 64 {
+		return 0, 0, false
+	}
+	return c, r, true
 }
 
 // round helpers.
