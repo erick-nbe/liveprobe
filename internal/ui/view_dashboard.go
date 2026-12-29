@@ -106,6 +106,7 @@ func (m *Model) View() string {
 	if m.width <= 0 || m.height <= 0 {
 		return ""
 	}
+	m.hits = m.hits[:0]
 	if m.state == screenLanding {
 		return m.viewLanding()
 	}
@@ -253,65 +254,145 @@ func (m *Model) viewHeader() string {
 var tabShortNames = []string{"Ovw", "Var", "ABR", "Seg", "Prv", "Mfd", "Iss"}
 
 func (m *Model) viewTabs() string {
-	build := func(names []string) string {
-		var parts []string
+	type btn struct {
+		id, label string
+		style     lipgloss.Style
+		tip       string
+	}
+	pauseLabel := "Pause"
+	pauseStyle := stBadgeDim
+	if m.paused {
+		pauseLabel = "Resume"
+		pauseStyle = stBadgeAmber
+	}
+	allBtns := []btn{
+		{"btn:pause", pauseLabel, pauseStyle, "Pause/resume the UI snapshot (engine keeps probing) — key p"},
+		{"btn:export", "Export", stBadgeBlue, "Export the current JSON report — key e"},
+		{"btn:new", "New", stBadge, "Start a new probe — key n"},
+		{"btn:help", "?", stBadgeTeal, "Open help, shortcuts and glossary — key ?"},
+	}
+	var btns []btn
+	switch {
+	case m.width >= 78:
+		btns = allBtns
+	case m.width >= 56:
+		btns = []btn{allBtns[0], allBtns[1], allBtns[3]}
+	case m.width >= 44:
+		btns = []btn{allBtns[0], allBtns[3]}
+	default:
+		btns = []btn{allBtns[3]}
+	}
+	rightW := 0
+	for i, b := range btns {
+		if i > 0 {
+			rightW++
+		}
+		rightW += swidth(b.style.Render(b.label))
+	}
+	availLeft := m.width - rightW
+	if rightW > 0 {
+		availLeft--
+	}
+	if availLeft < 20 {
+		availLeft = 20
+	}
+	type th struct {
+		idx, x, w int
+	}
+	build := func(names []string) (string, []th) {
+		var b strings.Builder
+		var hs []th
+		x := 1
+		b.WriteByte(' ')
 		for i := 0; i < int(tabCount); i++ {
-			nm := tabNames[i]
+			if i > 0 {
+				sep := stFaint.Render("│")
+				b.WriteString(sep)
+				x += swidth(sep)
+			}
+			nm := ""
 			if i < len(names) {
 				nm = names[i]
 			}
-			label := fmt.Sprintf("%d %s", i+1, nm)
-			if tabID(i) == m.tab {
-				parts = append(parts, stTabActive.Render(label))
-			} else {
-				parts = append(parts, stTabIdle.Render(label))
+			label := fmt.Sprintf("%d", i+1)
+			if nm != "" {
+				label = fmt.Sprintf("%d %s", i+1, nm)
 			}
+			st := stTabIdle
+			if tabID(i) == m.tab {
+				st = stTabActive
+			} else if m.hoverID == fmt.Sprintf("tab:%d", i) {
+				st = stTabIdle.Foreground(lipgloss.Color(colTeal)).Underline(true)
+			}
+			rendered := st.Render(label)
+			hs = append(hs, th{idx: i, x: x, w: swidth(rendered)})
+			b.WriteString(rendered)
+			x += swidth(rendered)
 		}
-		return " " + strings.Join(parts, stFaint.Render("│"))
+		return b.String(), hs
 	}
-	left := build(tabNames)
-	if swidth(left) > m.width {
-		left = build(tabShortNames)
+	left, hits := build(tabNames)
+	if swidth(left) > availLeft {
+		left, hits = build(tabShortNames)
 	}
-	if swidth(left) > m.width {
+	if swidth(left) > availLeft {
 		tiny := make([]string, int(tabCount))
-		for i := range tiny {
-			tiny[i] = ""
-		}
-		left = build(tiny)
+		left, hits = build(tiny)
 	}
-	// Right side contextual indicator.
-	right := ""
-	switch m.tab {
-	case tabABR:
-		if m.snap.ABR.TotalRungs > 0 {
-			right = stFaint.Render(fmt.Sprintf("%d rungs · score %d", m.snap.ABR.TotalRungs, m.snap.ABR.Score))
-		}
-	case tabSegments:
-		rows := m.segmentRows()
-		right = stFaint.Render(fmt.Sprintf("%d rows", len(rows)))
-	case tabPreview:
-		right = stFaint.Render(fmt.Sprintf("%d frames", len(m.previewItems())))
-	case tabIssues:
-		right = stFaint.Render(fmt.Sprintf("%d issues", len(m.snap.Issues)))
-	case tabManifest:
-		if len(m.snap.Manifests) > 0 {
-			right = stFaint.Render(fmt.Sprintf("manifest %d/%d", m.manifestIdx+1, len(m.snap.Manifests)))
-		}
+	if swidth(left) > availLeft {
+		left = padRight(left, availLeft)
+		hits = nil
 	}
-	if right != "" && swidth(left)+swidth(right)+2 <= m.width {
-		gap := m.width - swidth(left) - swidth(right) - 1
+	for _, h := range hits {
+		if h.x+h.w > m.width {
+			continue
+		}
+		tip := fmt.Sprintf("Tab %d · %s", h.idx+1, tabNames[h.idx])
+		if t, ok := tabTooltips[tabID(h.idx)]; ok {
+			tip = t
+		}
+		m.addHit(fmt.Sprintf("tab:%d", h.idx), "tab", h.x, 4, h.w, 1, tip)
+	}
+	var right strings.Builder
+	if len(btns) > 0 {
+		gap := m.width - swidth(left) - rightW
 		if gap < 1 {
 			gap = 1
 		}
-		left = left + strings.Repeat(" ", gap) + right
+		right.WriteString(strings.Repeat(" ", gap))
+		x := swidth(left) + gap
+		for i, b := range btns {
+			if i > 0 {
+				right.WriteByte(' ')
+				x++
+			}
+			st := b.style
+			if m.hoverID == b.id {
+				st = st.Underline(true)
+			}
+			rendered := st.Render(b.label)
+			w := swidth(rendered)
+			if x+w <= m.width {
+				m.addHit(b.id, "button", x, 4, w, 1, b.tip)
+			}
+			right.WriteString(rendered)
+			x += w
+		}
+	} else {
+		gap := m.width - swidth(left)
+		if gap > 0 {
+			right.WriteString(strings.Repeat(" ", gap))
+		}
 	}
-	return padRight(left, m.width)
+	return padRight(left+right.String(), m.width)
 }
 
 func (m *Model) viewFooter() string {
 	if m.toast != "" {
 		return padRight(" "+stGood.Render("✦ "+m.toast), m.width)
+	}
+	if m.hoverTip != "" {
+		return padRight(" "+stInfo.Render("ℹ ")+stDim.Render(truncate(m.hoverTip, max0(m.width-4))), m.width)
 	}
 	var hints string
 	switch m.tab {
@@ -955,6 +1036,12 @@ func (m *Model) viewVariants(bodyH int) string {
 			line = styledVariantRow(v, cols, plain, sep, innerW)
 		}
 		lines = append(lines, line)
+		rowY := 5 + 3 + (i - start)
+		if rowY < 5+tableH-1 && rowY < m.height-1 {
+			tip := fmt.Sprintf("%s · %s · declared %s · measured %s — click to select, click again for details",
+				v.Name, v.Kind, shortCodecs(v.Declared.Codecs), measuredShort(v))
+			m.addHit(fmt.Sprintf("row:variants:%d", i), "row", 1, rowY, max0(tableW-2), 1, tip)
+		}
 	}
 	title := fmt.Sprintf("Variants (%d)", len(vs))
 	table := panel(title, lines, tableW, tableH, colBorder, true)
@@ -1393,6 +1480,11 @@ func (m *Model) viewSegments(bodyH int) string {
 			line = stSelected.Render(plainLine)
 		}
 		lines = append(lines, line)
+		rowY := 5 + 4 + (ri - start) // filter line + panel border/title/header
+		if rowY < m.height-1 {
+			tip := fmt.Sprintf("%s %s %s — click to select, click again for details", row.variant, kindShort(row.kind), seqText(row.kind, row.seq, row.part))
+			m.addHit(fmt.Sprintf("row:segments:%d", ri), "row", 1, rowY, max0(m.width-2), 1, tip)
+		}
 	}
 	title := fmt.Sprintf("Segments & chunks · showing %d of %d · %d active", len(rows), allCount, len(m.snap.Active))
 	return filterLine + "\n" + panel(title, lines, m.width, tableH, colBorder, true)
@@ -1621,6 +1713,11 @@ func (m *Model) viewManifest(bodyH int) string {
 		sel += "  " + stFaint.Render(fmt.Sprintf("%.0fms", mf.FetchMs))
 	}
 	sel = padRight(sel, m.width)
+	if len(mfs) > 0 {
+		m.addHit("btn:manifest-open", "button", 0, 5, m.width, 1, "Manifest selector — click to open full parsed/raw manifest")
+		m.hitText("btn:manifest-prev", "button", sel, 5, "◀", "Previous manifest — key ← or h")
+		m.hitText("btn:manifest-next", "button", sel, 5, "▶", "Next manifest — key → or l")
+	}
 	tblH := bodyH - 1
 	if tblH < 4 {
 		tblH = 4
@@ -1855,6 +1952,11 @@ func (m *Model) viewIssues(bodyH int) string {
 				val = is.Message
 			}
 			cells[ci] = padRight(val, c.w)
+		}
+		rowY := 5 + 4 + (ri - start)
+		if rowY < m.height-1 {
+			m.addHit(fmt.Sprintf("row:issues:%d", ri), "row", 1, rowY, max0(m.width-2), 1,
+				fmt.Sprintf("[%s] %s — click to select, click again for details", is.Severity, is.Code))
 		}
 		if ri == sel {
 			plain := append([]string{"▸", "  "}, cells[2:]...)

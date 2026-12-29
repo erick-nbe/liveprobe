@@ -88,6 +88,11 @@ type Model struct {
 	previewTick        int
 	previewDecodeCache map[string]*decodedPreview
 	previewRenderCache map[previewRenderKey][]string
+
+	hits        []hotspot
+	hoverID     string
+	hoverTip    string
+	lastClickID string
 }
 
 // Run starts the TUI. If cfg.URL is non-empty the probe starts immediately.
@@ -99,7 +104,7 @@ func Run(ctx context.Context, cfg engine.Config, noColor bool, jsonPath string) 
 	if strings.TrimSpace(cfg.URL) != "" {
 		m.startProbe(cfg.URL)
 	}
-	p := tea.NewProgram(m, tea.WithAltScreen())
+	p := tea.NewProgram(m, tea.WithAltScreen(), tea.WithMouseAllMotion())
 	go func() {
 		<-ctx.Done()
 		p.Quit()
@@ -299,6 +304,8 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, tickCmd()
 	case tea.KeyMsg:
 		return m.handleKey(msg)
+	case tea.MouseMsg:
+		return m.handleMouse(msg)
 	}
 	return m, nil
 }
@@ -433,18 +440,7 @@ func (m *Model) handleDashKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.exportReport()
 		return m, nil
 	case "n":
-		prev := m.cfg.URL
-		if m.haveSnap && m.snap.Head.URL != "" {
-			prev = m.snap.Head.URL
-		}
-		m.cancelEngine()
-		m.eng = nil
-		m.state = screenLanding
-		m.modal = nil
-		m.help = false
-		m.input = []rune(prev)
-		m.inputErr = ""
-		m.toast = ""
+		m.newProbe()
 		return m, nil
 	default:
 		if len(key) == 1 && key[0] >= '1' && key[0] <= '9' {

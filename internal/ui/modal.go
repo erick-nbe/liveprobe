@@ -52,16 +52,24 @@ func (m *Model) viewModal() string {
 		title += fmt.Sprintf("   [%d–%d / %d · %d%%]", start+1, end, len(mod.lines), pct)
 	}
 	box := panel(title, lines, w, h, colTeal, true)
-	// Scrollbar hint / footer line.
+	// Footer with scroll hints + clickable Close button.
 	var parts []string
 	parts = append(parts, stDim.Render("↑↓/jk")+stFaint.Render(" scroll"))
 	parts = append(parts, stDim.Render("pgup/pgdn")+stFaint.Render(" page"))
 	parts = append(parts, stDim.Render("g/G")+stFaint.Render(" top/bottom"))
 	parts = append(parts, stDim.Render("esc/enter")+stFaint.Render(" close"))
-	footer := padRight(" "+strings.Join(parts, "  ·  "), w)
-	if len(mod.lines) == 0 {
-		footer = padRight(" "+stDim.Render("esc/enter")+stFaint.Render(" close"), w)
+	hint := " " + strings.Join(parts, "  ·  ")
+	closeBtn := stBadgeDim.Render("Close")
+	if m.hoverID == "btn:modal-close" {
+		closeBtn = stBadgeTeal.Render("Close")
 	}
+	var footer string
+	if swidth(hint)+swidth(closeBtn)+2 <= w {
+		footer = padRight(hint+strings.Repeat(" ", w-swidth(hint)-swidth(closeBtn)-1)+closeBtn, w)
+	} else {
+		footer = padRight(" "+closeBtn, w)
+	}
+	m.hitText("btn:modal-close", "button", footer, m.height-1, "Close", "Close the details modal — key esc or enter")
 	return box + "\n" + footer
 }
 
@@ -92,7 +100,18 @@ func (m *Model) viewHelp() string {
 		title += fmt.Sprintf("   [%d–%d / %d]", m.helpScroll+1, end, len(all))
 	}
 	box := panel(title, lines, m.width, h, colTeal, true)
-	footer := padRight(" "+stDim.Render("↑↓/pgup/pgdn")+stFaint.Render(" scroll  ·  ")+stDim.Render("esc/?/enter")+stFaint.Render(" close help"), m.width)
+	hint := " " + stDim.Render("↑↓/pgup/pgdn") + stFaint.Render(" scroll  ·  ") + stDim.Render("esc/?/enter") + stFaint.Render(" close help")
+	closeBtn := stBadgeDim.Render("Close")
+	if m.hoverID == "btn:help-close" {
+		closeBtn = stBadgeTeal.Render("Close")
+	}
+	footer := ""
+	if swidth(hint)+swidth(closeBtn)+2 <= m.width {
+		footer = padRight(hint+strings.Repeat(" ", m.width-swidth(hint)-swidth(closeBtn)-1)+closeBtn, m.width)
+	} else {
+		footer = padRight(" "+closeBtn, m.width)
+	}
+	m.hitText("btn:help-close", "button", footer, m.height-1, "Close", "Close help and glossary — key esc or ?")
 	return box + "\n" + footer
 }
 

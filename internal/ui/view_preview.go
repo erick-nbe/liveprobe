@@ -62,6 +62,16 @@ func (m *Model) viewPreview(bodyH int) string {
 	m.previewFocus = clamp(m.previewFocus, 0, perPage-1)
 
 	toolbar := m.previewToolbarLines(items, cols, rows)
+	// Register toolbar button hotspots (toolbar is the first body line, screen y=5).
+	m.hitText("btn:preview-prev", "button", toolbar, 5, "◀", "Previous page of preview frames — key pgup or [")
+	m.hitText("btn:preview-grid", "button", toolbar, 5, "Grid", "Cycle preview grid layout 4 / 2 / 1 — key g")
+	m.hitText("btn:preview-next", "button", toolbar, 5, "▶", "Next page of preview frames — key pgdown or ]")
+	playLabel := "Play"
+	if m.previewPlaying {
+		playLabel = "Pause"
+	}
+	m.hitText("btn:preview-play", "button", toolbar, 5, playLabel, "Toggle automatic frame/page slideshow — key space")
+	m.hitText("btn:preview-zoom", "button", toolbar, 5, "Zoom", "Zoom focused preview frame — key enter (or click a selected cell)")
 	if len(items) == 0 {
 		lines := []string{
 			"",
@@ -101,6 +111,13 @@ func (m *Model) viewPreview(bodyH int) string {
 				ch = gridH - cellH*(rows-1)
 			}
 			idx := start + ci
+			// Grid starts one line below the toolbar (screen y=6).
+			cellY := 6 + r*cellH
+			cellX := c * cellW
+			if idx < len(items) && cellY+ch <= m.height-1 {
+				tip := truncate(previewItemLabel(items[idx]), 60) + " — click to select, click again to zoom"
+				m.addHit(fmt.Sprintf("preview:cell:%d", ci), "cell", cellX, cellY, cw, ch, tip)
+			}
 			focused := ci == m.previewFocus && idx < len(items)
 			var cell string
 			if idx >= len(items) {
@@ -255,17 +272,7 @@ func (m *Model) handlePreviewKeys(key string) {
 	case "end":
 		m.previewPage = pages - 1
 	case "g":
-		switch m.previewLayout {
-		case 4:
-			m.previewLayout = 2
-		case 2:
-			m.previewLayout = 1
-		default:
-			m.previewLayout = 4
-		}
-		m.previewFocus = 0
-		m.previewPage = 0
-		m.previewPlaying = false
+		m.cyclePreviewLayout()
 	case "enter":
 		if len(items) > 0 {
 			m.modal = m.buildPreviewModal()

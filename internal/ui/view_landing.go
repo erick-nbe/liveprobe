@@ -215,9 +215,10 @@ func (m *Model) viewLanding() string {
 		lines = append(lines, center(stErr.Render("✗ "+m.inputErr), w))
 	}
 	lines = append(lines, "")
-	// Action buttons (visual; clickable in mouse mode).
+	// Action buttons (clickable in mouse mode).
 	probeBtn := stTabActive.Render("  Enter · Probe  ")
 	clearBtn := stFaint.Render("[ Ctrl+U clear ]")
+	buttonLineIdx := len(lines)
 	lines = append(lines, center(probeBtn+"  "+clearBtn, w))
 	lines = append(lines, "")
 
@@ -257,6 +258,16 @@ func (m *Model) viewLanding() string {
 	}
 	if len(out) > h {
 		out = out[:h]
+	}
+	// Register clickable hotspots for the action row.
+	btnY := top + buttonLineIdx
+	if btnY < h {
+		rowW := swidth(probeBtn) + 2 + swidth(clearBtn)
+		x0 := max0((w - rowW) / 2)
+		pw := swidth(probeBtn)
+		cw := swidth(clearBtn)
+		m.addHit("btn:probe", "button", x0, btnY, pw, 1, "Start probing the manifest URL — key Enter")
+		m.addHit("btn:landing-clear", "button", x0+pw+2, btnY, cw, 1, "Clear the URL input — key Ctrl+U")
 	}
 	return strings.Join(out, "\n")
 }

@@ -41,7 +41,27 @@ func (m *Model) viewABR(bodyH int) string {
 		sideH = 8
 		sideW = w
 	}
-	table := panel(fmt.Sprintf("ABR ladder · %d rungs · score %d %s", abr.TotalRungs, abr.Score, abr.Label), m.abrTableLines(tableW-4, tableH-3), tableW, tableH, colBorder, true)
+	tableLines := m.abrTableLines(tableW-4, tableH-3)
+	table := panel(fmt.Sprintf("ABR ladder · %d rungs · score %d %s", abr.TotalRungs, abr.Score, abr.Label), tableLines, tableW, tableH, colBorder, true)
+	// Register ladder row hotspots (panel starts at y=5; title/header occupy 2 lines).
+	visible := max0(tableH - 4)
+	if visible > 0 {
+		n := len(abr.Ladder)
+		sel := clamp(m.cursor[tabABR], 0, n-1)
+		start := 0
+		if n > visible {
+			start = clamp(sel-visible/2, 0, n-visible)
+		}
+		for i := start; i < n && i-start < visible; i++ {
+			e := abr.Ladder[i]
+			rowY := 5 + 3 + (i - start)
+			if rowY < 5+tableH-1 && rowY < m.height-1 {
+				tip := fmt.Sprintf("#%d %s %dx%d %s declared %s measured %s — click to select, click again for details",
+					e.Rank, e.VariantName, e.Width, e.Height, shortCodecs(e.Codec), abrFmtRate(float64(e.DeclaredBandwidth)), abrFmtRate(e.MeasuredBitrateBps))
+				m.addHit(fmt.Sprintf("row:abr:%d", i), "row", 1, rowY, max0(tableW-2), 1, tip)
+			}
+		}
+	}
 	if sideH <= 0 {
 		return table
 	}
