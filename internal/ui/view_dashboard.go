@@ -136,6 +136,8 @@ func (m *Model) viewDashboard() string {
 			body = m.viewVariants(bodyH)
 		case tabSegments:
 			body = m.viewSegments(bodyH)
+		case tabPreview:
+			body = m.viewPreview(bodyH)
 		case tabManifest:
 			body = m.viewManifest(bodyH)
 		case tabIssues:
@@ -263,6 +265,8 @@ func (m *Model) viewTabs() string {
 	case tabSegments:
 		rows := m.segmentRows()
 		right = stFaint.Render(fmt.Sprintf("%d rows", len(rows)))
+	case tabPreview:
+		right = stFaint.Render(fmt.Sprintf("%d frames", len(m.previewItems())))
 	case tabIssues:
 		right = stFaint.Render(fmt.Sprintf("%d issues", len(m.snap.Issues)))
 	case tabManifest:
@@ -287,18 +291,20 @@ func (m *Model) viewFooter() string {
 	var hints string
 	switch m.tab {
 	case tabOverview:
-		hints = "[1-5/tab] tabs  [p] pause  [e] export  [n] new  [?] help  [q] quit"
+		hints = "[1-6/tab] tabs  [p] pause  [e] export  [n] new  [?] help  [q] quit"
 	case tabVariants:
-		hints = "[↑↓/jk] select  [enter] details  [1-5/tab] tabs  [p] pause  [e] export  [n] new  [?] help  [q] quit"
+		hints = "[↑↓/jk] select  [enter] details  [1-6/tab] tabs  [p] pause  [e] export  [n] new  [?] help  [q] quit"
 	case tabSegments:
 		hints = "[↑↓/jk] select  [enter] details  [v] variant  [t] kind  [c] clear filters  [p] pause  [e] export  [?] help  [q] quit"
+	case tabPreview:
+		hints = "[arrows/hjkl] cell  [pgup/pgdn/[]] page  [g] grid  [space] play  [enter] zoom  [e] export  [?] help  [q] quit"
 	case tabManifest:
-		hints = "[←→/hl] switch manifest  [↑↓] scroll  [enter] raw/details  [1-5/tab] tabs  [e] export  [?] help  [q] quit"
+		hints = "[←→/hl] switch manifest  [↑↓] scroll  [enter] raw/details  [1-6/tab] tabs  [e] export  [?] help  [q] quit"
 	case tabIssues:
-		hints = "[↑↓/jk] select  [enter] details  [s] severity filter  [1-5/tab] tabs  [e] export  [?] help  [q] quit"
+		hints = "[↑↓/jk] select  [enter] details  [s] severity filter  [1-6/tab] tabs  [e] export  [?] help  [q] quit"
 	}
 	if swidth(hints) > m.width-2 {
-		hints = "[1-5] tabs [↑↓] select [enter] details [?] help [q] quit"
+		hints = "[1-6] tabs [↑↓] select [enter] details [?] help [q] quit"
 	}
 	return padRight(" "+stFaint.Render(hints), m.width)
 }

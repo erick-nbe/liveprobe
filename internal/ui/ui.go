@@ -31,12 +31,13 @@ const (
 	tabOverview tabID = iota
 	tabVariants
 	tabSegments
+	tabPreview
 	tabManifest
 	tabIssues
 	tabCount
 )
 
-var tabNames = []string{"Overview", "Variants", "Segments", "Manifest", "Issues"}
+var tabNames = []string{"Overview", "Variants", "Segments", "Preview", "Manifest", "Issues"}
 
 type modalState struct {
 	title  string
@@ -78,6 +79,14 @@ type Model struct {
 	toast          string
 	toastUntil     time.Time
 	spinner        int
+
+	previewLayout      int // 4 / 2 / 1 grid cells per page
+	previewFocus       int
+	previewPage        int
+	previewPlaying     bool
+	previewTick        int
+	previewDecodeCache map[string]*decodedPreview
+	previewRenderCache map[previewRenderKey][]string
 }
 
 // Run starts the TUI. If cfg.URL is non-empty the probe starts immediately.
@@ -85,7 +94,7 @@ func Run(ctx context.Context, cfg engine.Config, noColor bool, jsonPath string) 
 	if noColor {
 		lipgloss.SetColorProfile(termenv.Ascii)
 	}
-	m := &Model{parent: ctx, cfg: cfg, noColor: noColor, jsonPath: jsonPath, width: 120, height: 36, segFilterVar: -1}
+	m := &Model{parent: ctx, cfg: cfg, noColor: noColor, jsonPath: jsonPath, width: 120, height: 36, segFilterVar: -1, previewLayout: 4}
 	if strings.TrimSpace(cfg.URL) != "" {
 		m.startProbe(cfg.URL)
 	}
@@ -158,6 +167,12 @@ func (m *Model) startProbe(raw string) {
 	m.haveSnap = false
 	m.snap = model.Snapshot{}
 	m.inputErr = ""
+	m.previewFocus = 0
+	m.previewPage = 0
+	m.previewPlaying = false
+	m.previewTick = 0
+	m.previewDecodeCache = nil
+	m.previewRenderCache = nil
 	eng.Start(ctx)
 }
 
@@ -200,6 +215,26 @@ func (m *Model) clampCursors() {
 		if m.manifestIdx < 0 {
 			m.manifestIdx = 0
 		}
+	}
+	if m.previewLayout <= 0 {
+		m.previewLayout = 4
+	}
+	if items := m.previewItems(); len(items) > 0 {
+		bodyH := m.height - 6
+		if bodyH < 4 {
+			bodyH = 4
+		}
+		pc, pr := m.previewGridDims(bodyH)
+		perPage := pc * pr
+		if perPage < 1 {
+			perPage = 1
+		}
+		pages := (len(items) + perPage - 1) / perPage
+		m.previewPage = clamp(m.previewPage, 0, pages-1)
+		m.previewFocus = clamp(m.previewFocus, 0, perPage-1)
+	} else {
+		m.previewPage = 0
+		m.previewFocus = 0
 	}
 	rows := m.segmentRows()
 	if len(rows) == 0 {
@@ -244,6 +279,13 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.spinner++
 		if m.state == screenDash && m.eng != nil && !m.paused {
 			m.refreshSnapshot(false)
+		}
+		if m.state == screenDash && m.tab == tabPreview && m.previewPlaying && !m.paused {
+			m.previewTick++
+			if m.previewTick >= 8 {
+				m.previewTick = 0
+				m.advancePreview(1)
+			}
 		}
 		if m.toast != "" && time.Now().After(m.toastUntil) {
 			m.toast = ""
@@ -398,18 +440,22 @@ func (m *Model) handleDashKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.inputErr = ""
 		m.toast = ""
 		return m, nil
-	case "1", "2", "3", "4", "5":
-		t := tabID(int(key[0] - '1'))
-		if t >= 0 && t < tabCount {
-			m.tab = t
+	default:
+		if len(key) == 1 && key[0] >= '1' && key[0] <= '9' {
+			t := tabID(int(key[0] - '1'))
+			if t >= 0 && t < tabCount {
+				m.tab = t
+			}
+			return m, nil
 		}
-		return m, nil
-	case "tab":
-		m.tab = (m.tab + 1) % tabCount
-		return m, nil
-	case "shift+tab":
-		m.tab = (m.tab + tabCount - 1) % tabCount
-		return m, nil
+		switch key {
+		case "tab":
+			m.tab = (m.tab + 1) % tabCount
+			return m, nil
+		case "shift+tab":
+			m.tab = (m.tab + tabCount - 1) % tabCount
+			return m, nil
+		}
 	}
 	if !m.haveSnap {
 		m.refreshSnapshot(true)
@@ -421,6 +467,8 @@ func (m *Model) handleDashKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.handleVariantKeys(key)
 	case tabSegments:
 		m.handleSegmentKeys(key)
+	case tabPreview:
+		m.handlePreviewKeys(key)
 	case tabManifest:
 		m.handleManifestKeys(key)
 	case tabIssues:
