@@ -64,6 +64,10 @@ func TestPreview(t *testing.T) {
 		return
 	case "modal":
 		switch m.tab {
+		case tabABR:
+			if len(m.snap.ABR.Ladder) > 0 {
+				m.modal = m.buildABRModal(m.snap.ABR.Ladder[clamp(m.cursor[tabABR], 0, len(m.snap.ABR.Ladder)-1)])
+			}
 		case tabVariants:
 			m.modal = m.buildVariantModal(m.cursor[tabVariants])
 		case tabSegments:

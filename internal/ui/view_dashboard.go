@@ -134,6 +134,8 @@ func (m *Model) viewDashboard() string {
 			body = m.viewOverview(bodyH)
 		case tabVariants:
 			body = m.viewVariants(bodyH)
+		case tabABR:
+			body = m.viewABR(bodyH)
 		case tabSegments:
 			body = m.viewSegments(bodyH)
 		case tabPreview:
@@ -248,20 +250,43 @@ func (m *Model) viewHeader() string {
 	return panel("", []string{line1, line2}, w, 4, colBorder, false)
 }
 
+var tabShortNames = []string{"Ovw", "Var", "ABR", "Seg", "Prv", "Mfd", "Iss"}
+
 func (m *Model) viewTabs() string {
-	var parts []string
-	for i := 0; i < int(tabCount); i++ {
-		label := fmt.Sprintf("%d %s", i+1, tabNames[i])
-		if tabID(i) == m.tab {
-			parts = append(parts, stTabActive.Render(label))
-		} else {
-			parts = append(parts, stTabIdle.Render(label))
+	build := func(names []string) string {
+		var parts []string
+		for i := 0; i < int(tabCount); i++ {
+			nm := tabNames[i]
+			if i < len(names) {
+				nm = names[i]
+			}
+			label := fmt.Sprintf("%d %s", i+1, nm)
+			if tabID(i) == m.tab {
+				parts = append(parts, stTabActive.Render(label))
+			} else {
+				parts = append(parts, stTabIdle.Render(label))
+			}
 		}
+		return " " + strings.Join(parts, stFaint.Render("│"))
 	}
-	left := " " + strings.Join(parts, stFaint.Render("│"))
+	left := build(tabNames)
+	if swidth(left) > m.width {
+		left = build(tabShortNames)
+	}
+	if swidth(left) > m.width {
+		tiny := make([]string, int(tabCount))
+		for i := range tiny {
+			tiny[i] = ""
+		}
+		left = build(tiny)
+	}
 	// Right side contextual indicator.
 	right := ""
 	switch m.tab {
+	case tabABR:
+		if m.snap.ABR.TotalRungs > 0 {
+			right = stFaint.Render(fmt.Sprintf("%d rungs · score %d", m.snap.ABR.TotalRungs, m.snap.ABR.Score))
+		}
 	case tabSegments:
 		rows := m.segmentRows()
 		right = stFaint.Render(fmt.Sprintf("%d rows", len(rows)))
@@ -291,20 +316,22 @@ func (m *Model) viewFooter() string {
 	var hints string
 	switch m.tab {
 	case tabOverview:
-		hints = "[1-6/tab] tabs  [p] pause  [e] export  [n] new  [?] help  [q] quit"
+		hints = "[1-7/tab] tabs  [p] pause  [e] export  [n] new  [?] help  [q] quit"
 	case tabVariants:
-		hints = "[↑↓/jk] select  [enter] details  [1-6/tab] tabs  [p] pause  [e] export  [n] new  [?] help  [q] quit"
+		hints = "[↑↓/jk] select  [enter] details  [1-7/tab] tabs  [p] pause  [e] export  [n] new  [?] help  [q] quit"
+	case tabABR:
+		hints = "[↑↓/jk] select rung  [enter] details  [1-7/tab] tabs  [e] export  [?] help  [q] quit"
 	case tabSegments:
 		hints = "[↑↓/jk] select  [enter] details  [v] variant  [t] kind  [c] clear filters  [p] pause  [e] export  [?] help  [q] quit"
 	case tabPreview:
 		hints = "[arrows/hjkl] cell  [pgup/pgdn/[]] page  [g] grid  [space] play  [enter] zoom  [e] export  [?] help  [q] quit"
 	case tabManifest:
-		hints = "[←→/hl] switch manifest  [↑↓] scroll  [enter] raw/details  [1-6/tab] tabs  [e] export  [?] help  [q] quit"
+		hints = "[←→/hl] switch manifest  [↑↓] scroll  [enter] raw/details  [1-7/tab] tabs  [e] export  [?] help  [q] quit"
 	case tabIssues:
-		hints = "[↑↓/jk] select  [enter] details  [s] severity filter  [1-6/tab] tabs  [e] export  [?] help  [q] quit"
+		hints = "[↑↓/jk] select  [enter] details  [s] severity filter  [1-7/tab] tabs  [e] export  [?] help  [q] quit"
 	}
 	if swidth(hints) > m.width-2 {
-		hints = "[1-6] tabs [↑↓] select [enter] details [?] help [q] quit"
+		hints = "[1-7] tabs [↑↓] select [enter] details [?] help [q] quit"
 	}
 	return padRight(" "+stFaint.Render(hints), m.width)
 }

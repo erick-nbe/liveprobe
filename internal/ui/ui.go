@@ -30,6 +30,7 @@ type tabID int
 const (
 	tabOverview tabID = iota
 	tabVariants
+	tabABR
 	tabSegments
 	tabPreview
 	tabManifest
@@ -37,7 +38,7 @@ const (
 	tabCount
 )
 
-var tabNames = []string{"Overview", "Variants", "Segments", "Preview", "Manifest", "Issues"}
+var tabNames = []string{"Overview", "Variants", "ABR", "Segments", "Preview", "Manifest", "Issues"}
 
 type modalState struct {
 	title  string
@@ -192,6 +193,11 @@ func (m *Model) clampCursors() {
 		m.cursor[tabVariants] = 0
 	} else if m.cursor[tabVariants] >= n {
 		m.cursor[tabVariants] = n - 1
+	}
+	if abrN := len(m.snap.ABR.Ladder); abrN == 0 {
+		m.cursor[tabABR] = 0
+	} else if m.cursor[tabABR] >= abrN {
+		m.cursor[tabABR] = abrN - 1
 	}
 	if m.segFilterVar >= n {
 		m.segFilterVar = n - 1
@@ -465,6 +471,8 @@ func (m *Model) handleDashKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		// no cursor; optional scroll on tiny screens ignored
 	case tabVariants:
 		m.handleVariantKeys(key)
+	case tabABR:
+		m.handleABRKeys(key)
 	case tabSegments:
 		m.handleSegmentKeys(key)
 	case tabPreview:

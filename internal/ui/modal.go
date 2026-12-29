@@ -108,7 +108,7 @@ func helpLines(width int) []string {
 		stText.Bold(true).Render("LiveProbe — HLS / LL-HLS / LHLS / DASH / LL-DASH probe") + stFaint.Render("  v1.0.0"),
 		"",
 		sec("Navigation"),
-		k("1 … 6", "Overview · Variants · Segments · Preview · Manifest · Issues"),
+		k("1 … 7", "Overview · Variants · ABR · Segments · Preview · Manifest · Issues"),
 		k("tab / shift+tab", "cycle tabs"),
 		k("↑↓ / j k", "move cursor / scroll"),
 		k("pgup/pgdn · g/G", "page · jump to top/bottom"),

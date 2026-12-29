@@ -120,10 +120,10 @@ func TestPreviewTabLayoutAndKeys(t *testing.T) {
 		w, h := sz[0], sz[1]
 		m := &Model{width: w, height: h, state: screenDash, haveSnap: true, snap: snap, previewLayout: 4, segFilterVar: -1, cfg: engine.DefaultConfig()}
 		m.tab = tabPreview
-		// Numeric tab key selects Preview (tab index 3 -> key 4).
-		m.handleDashKey(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("4")})
+		// Numeric tab key selects Preview (tab index 4 -> key 5).
+		m.handleDashKey(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("5")})
 		if m.tab != tabPreview {
-			t.Fatalf("%dx%d: key 4 selected tab %d", w, h, m.tab)
+			t.Fatalf("%dx%d: key 5 selected tab %d", w, h, m.tab)
 		}
 		out := stripANSI(m.View())
 		lines := strings.Split(out, "\n")
