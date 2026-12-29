@@ -465,6 +465,57 @@ type StreamHead struct {
 	LatencyMs  float64 `json:"latency_ms,omitempty"`
 }
 
+// ABRLadderEntry is one measured/declared rendition in an adaptive bitrate ladder.
+type ABRLadderEntry struct {
+	Group              string  `json:"group,omitempty"`
+	GroupLabel         string  `json:"group_label,omitempty"`
+	Rank               int     `json:"rank"`
+	VariantID          string  `json:"variant_id"`
+	VariantName        string  `json:"variant_name"`
+	Kind               string  `json:"kind,omitempty"`
+	Width              int     `json:"width,omitempty"`
+	Height             int     `json:"height,omitempty"`
+	FPS                float64 `json:"fps,omitempty"`
+	Codec              string  `json:"codec,omitempty"`
+	Container          string  `json:"container,omitempty"`
+	HDR                string  `json:"hdr,omitempty"`
+	DeclaredBandwidth  int     `json:"declared_bandwidth,omitempty"`
+	DeclaredAvgBand    int     `json:"declared_avg_bandwidth,omitempty"`
+	MeasuredBitrateBps float64 `json:"measured_bitrate_bps,omitempty"`
+	MeasuredRatio      float64 `json:"measured_ratio,omitempty"`
+	Bytes              int64   `json:"bytes,omitempty"`
+	MediaDurationSec   float64 `json:"media_duration_sec,omitempty"`
+	Segments           int     `json:"segments,omitempty"`
+	Keyframes          int64   `json:"keyframes,omitempty"`
+	BFrames            int64   `json:"bframes,omitempty"`
+	KeyframeInterval   float64 `json:"keyframe_interval,omitempty"`
+	KeyframeFirst      bool    `json:"keyframe_first,omitempty"`
+	Encrypted          bool    `json:"encrypted,omitempty"`
+}
+
+// ABRCheck is a ladder validation finding (warn/info).
+type ABRCheck struct {
+	Severity   string `json:"severity"`
+	Code       string `json:"code"`
+	Group      string `json:"group,omitempty"`
+	GroupLabel string `json:"group_label,omitempty"`
+	VariantID  string `json:"variant_id,omitempty"`
+	Message    string `json:"message"`
+}
+
+// ABRReport summarizes adaptive bitrate ladder validation across variants.
+type ABRReport struct {
+	Ladder     []ABRLadderEntry `json:"ladder,omitempty"`
+	Checks     []ABRCheck       `json:"checks,omitempty"`
+	Groups     int              `json:"groups,omitempty"`
+	TotalRungs int              `json:"total_rungs,omitempty"`
+	Warnings   int              `json:"warnings,omitempty"`
+	Infos      int              `json:"infos,omitempty"`
+	Score      int              `json:"score"`
+	Label      string           `json:"label,omitempty"`
+	Summary    string           `json:"summary,omitempty"`
+}
+
 // Snapshot is an immutable-ish copy of the engine state for the UI.
 type Snapshot struct {
 	Version   uint64            `json:"version"`
@@ -485,6 +536,7 @@ type Snapshot struct {
 	Manifests []*ManifestInfo   `json:"manifests"`
 	Series    []TimePoint       `json:"series"`
 	Options   OptionsView       `json:"options"`
+	ABR       ABRReport         `json:"abr"`
 }
 
 // OptionsView is the subset of options displayed in the UI/report.

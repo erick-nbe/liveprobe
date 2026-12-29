@@ -200,6 +200,34 @@ func printSummary(s model.Snapshot) {
 	for _, f := range s.Features {
 		fmt.Printf("  [%-4s] %-26s %s\n", f.Status, f.Name, f.Detail)
 	}
+	if s.ABR.TotalRungs > 0 {
+		fmt.Printf("ABR ladder: %s\n", s.ABR.Summary)
+		for _, e := range s.ABR.Ladder {
+			meas := "—"
+			if e.MeasuredBitrateBps > 0 {
+				meas = fmt.Sprintf("%.0fkbps", e.MeasuredBitrateBps/1000)
+				if e.DeclaredBandwidth > 0 {
+					meas += fmt.Sprintf(" (%.0f%%)", e.MeasuredRatio*100)
+				}
+			}
+			decl := "—"
+			if e.DeclaredBandwidth > 0 {
+				decl = fmt.Sprintf("%.0fkbps", float64(e.DeclaredBandwidth)/1000)
+			}
+			res := "—"
+			if e.Width > 0 && e.Height > 0 {
+				res = fmt.Sprintf("%dx%d", e.Width, e.Height)
+			}
+			if e.FPS > 0 {
+				res += fmt.Sprintf("@%.0f", e.FPS)
+			}
+			fmt.Printf("  #%d %-20s %-12s %-22s decl=%-9s meas=%-16s kf=%.2fs\n",
+				e.Rank, short(e.VariantName, 20), res, short(e.Codec, 22), decl, meas, e.KeyframeInterval)
+		}
+		for _, c := range s.ABR.Checks {
+			fmt.Printf("  [%-4s] %-20s %s\n", c.Severity, c.Code, c.Message)
+		}
+	}
 	fmt.Printf("Variants (%d):\n", len(s.Variants))
 	for _, v := range s.Variants {
 		fmt.Printf("  %-22s %-8s declared=%s  measured=%s %s\n", v.Name, v.Kind, codecBrief(v.Declared.Codecs, v.Declared.Width, v.Declared.Height, v.Declared.FrameRate), measuredBrief(v), statusBrief(v))

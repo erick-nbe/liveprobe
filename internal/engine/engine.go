@@ -1370,6 +1370,8 @@ func (e *Engine) Snapshot() model.Snapshot {
 			snap.Manifests = append(snap.Manifests, m)
 		}
 	}
+	snap.ABR = analyzeABR(snap)
+	snap.Features = abrFeature(snap.Features, snap.ABR)
 	return snap
 }
 
