@@ -137,3 +137,29 @@ func TestLandingAndEmptyDashboard(t *testing.T) {
 		}
 	}
 }
+
+func TestLandingLogoResponsive(t *testing.T) {
+	for _, sz := range [][2]int{{60, 20}, {80, 24}, {100, 30}, {140, 38}} {
+		w, h := sz[0], sz[1]
+		m := &Model{width: w, height: h, state: screenLanding, segFilterVar: -1, cfg: engine.DefaultConfig()}
+		out := stripANSI(m.viewLanding())
+		lines := strings.Split(out, "\n")
+		if len(lines) != h {
+			t.Errorf("landing %dx%d lines=%d want %d", w, h, len(lines), h)
+		}
+		foundBrand := strings.Contains(out, "LIVEPROBE") || strings.Contains(out, "▀") || strings.Contains(out, "▄")
+		for i, l := range lines {
+			if ansi.StringWidth(l) > w {
+				t.Errorf("landing %dx%d line %d too wide: %d", w, h, i, ansi.StringWidth(l))
+			}
+		}
+		if !foundBrand {
+			t.Errorf("landing %dx%d missing brand/wordmark", w, h)
+		}
+		if w >= 68 && h >= 22 {
+			if !strings.Contains(out, "▀") && !strings.Contains(out, "▄") {
+				t.Errorf("landing %dx%d missing half-block wordmark", w, h)
+			}
+		}
+	}
+}

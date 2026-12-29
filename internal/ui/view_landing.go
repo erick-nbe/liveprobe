@@ -1,57 +1,172 @@
 package ui
 
 import (
+	"fmt"
+	"math"
 	"strings"
 
 	"github.com/charmbracelet/lipgloss"
 )
 
-var logoSolid = []string{
-	"██╗     ██╗██╗   ██╗███████╗    ██████╗ ██████╗  ██████╗ ██████╗ ███████╗",
-	"██║     ██║██║   ██║██╔════╝    ██╔══██╗██╔══██╗██╔═══██╗██╔══██╗██╔════╝",
-	"██║     ██║██║   ██║█████╗      ██████╔╝██████╔╝██║   ██║██████╔╝█████╗  ",
-	"██║     ██║╚██╗ ██╔╝██╔══╝      ██╔═══╝ ██╔══██╗██║   ██║██╔══██╗██╔══╝  ",
-	"███████╗██║ ╚████╔╝ ███████╗    ██║     ██║  ██║╚██████╔╝██║  ██║███████╗",
-	"╚══════╝╚═╝  ╚═══╝  ╚══════╝    ╚═╝     ╚═╝  ╚═╝ ╚═════╝ ╚═╝  ╚═╝╚══════╝",
+// logoGlyphs defines a compact 5x5 pixel font used to draw the LIVEPROBE
+// wordmark with Unicode half-block cells (5 pixel rows -> 3 terminal rows).
+var logoGlyphs = map[rune][5]string{
+	'L': {"10000", "10000", "10000", "10000", "11111"},
+	'I': {"11111", "00100", "00100", "00100", "11111"},
+	'V': {"10001", "10001", "10001", "01010", "00100"},
+	'E': {"11111", "10000", "11110", "10000", "11111"},
+	'P': {"11110", "10001", "11110", "10000", "10000"},
+	'R': {"11110", "10001", "11110", "10100", "10011"},
+	'O': {"01110", "10001", "10001", "10001", "01110"},
+	'B': {"11110", "10001", "11110", "10001", "11110"},
 }
 
 var logoGradient = []string{"#5EEAD4", "#67E8F9", "#7DD3FC", "#93C5FD", "#A78BFA", "#C084FC"}
 
+func logoGrid(word string) [][]bool {
+	const gh = 5
+	width := 0
+	for i := range []rune(word) {
+		if i > 0 {
+			width++
+		}
+		width += 5
+	}
+	grid := make([][]bool, gh)
+	for r := range grid {
+		grid[r] = make([]bool, width)
+	}
+	x := 0
+	first := true
+	for _, ch := range word {
+		g, ok := logoGlyphs[ch]
+		if !ok {
+			continue
+		}
+		if !first {
+			x++
+		}
+		first = false
+		for r := 0; r < gh; r++ {
+			for c := 0; c < 5 && c < len(g[r]); c++ {
+				if g[r][c] == '1' {
+					grid[r][x+c] = true
+				}
+			}
+		}
+		x += 5
+	}
+	return grid
+}
+
+func hexRGB(h string) (int, int, int) {
+	h = strings.TrimPrefix(h, "#")
+	var r, g, b int
+	_, _ = fmt.Sscanf(h, "%02x%02x%02x", &r, &g, &b)
+	return r, g, b
+}
+
+func gradientAt(stops []string, t float64) string {
+	if len(stops) == 0 {
+		return colTeal
+	}
+	if t <= 0 {
+		return stops[0]
+	}
+	if t >= 1 {
+		return stops[len(stops)-1]
+	}
+	pos := t * float64(len(stops)-1)
+	i := int(math.Floor(pos))
+	f := pos - float64(i)
+	r1, g1, b1 := hexRGB(stops[i])
+	r2, g2, b2 := hexRGB(stops[i+1])
+	r := int(math.Round(float64(r1) + (float64(r2)-float64(r1))*f))
+	g := int(math.Round(float64(g1) + (float64(g2)-float64(g1))*f))
+	b := int(math.Round(float64(b1) + (float64(b2)-float64(b1))*f))
+	return fmt.Sprintf("#%02x%02x%02x", r, g, b)
+}
+
+// renderWordmark renders "LIVEPROBE" using half-block pixels with a teal to
+// violet gradient. It returns 3 lines and the display width of the grid.
+func renderWordmark(word string) ([]string, int) {
+	grid := logoGrid(word)
+	if len(grid) == 0 || len(grid[0]) == 0 {
+		return nil, 0
+	}
+	cols := len(grid[0])
+	rows := (len(grid) + 1) / 2
+	out := make([]string, rows)
+	for r := 0; r < rows; r++ {
+		var b strings.Builder
+		for x := 0; x < cols; x++ {
+			top := grid[r*2][x]
+			bottom := false
+			if r*2+1 < len(grid) {
+				bottom = grid[r*2+1][x]
+			}
+			if !top && !bottom {
+				b.WriteByte(' ')
+				continue
+			}
+			ct := gradientAt(logoGradient, float64(x)/math.Max(1, float64(cols-1)))
+			cb := gradientAt(logoGradient, float64(x)/math.Max(1, float64(cols-1)))
+			st := lipgloss.NewStyle()
+			switch {
+			case top && bottom:
+				b.WriteString(st.Foreground(lipgloss.Color(ct)).Render("█"))
+			case top:
+				b.WriteString(st.Foreground(lipgloss.Color(ct)).Render("▀"))
+			default:
+				b.WriteString(st.Foreground(lipgloss.Color(cb)).Render("▄"))
+			}
+		}
+		out[r] = b.String()
+	}
+	return out, cols
+}
+
 func (m *Model) viewLanding() string {
 	w, h := m.width, m.height
 	var lines []string
-	compact := w < 86 || h < 26
+	compact := w < 68 || h < 22
+	lines = append(lines, "")
 	if compact {
-		lines = append(lines, "", "")
-		title := lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color(colTeal)).Render("◆ LIVEPROBE")
+		title := lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color(colTeal)).Render("◉ LIVEPROBE")
 		lines = append(lines, center(title, w))
-		lines = append(lines, center(stDim.Render("stream probe · HLS · LL-HLS · LHLS · DASH · LL-DASH"), w))
+		lines = append(lines, center(stDim.Render("native stream probe · HLS · DASH"), w))
 	} else {
-		lines = append(lines, "", "")
-		for i, l := range logoSolid {
-			st := lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color(logoGradient[i]))
-			lines = append(lines, center(st.Render(strings.TrimRight(l, " ")), w))
+		mark, mw := renderWordmark("LIVEPROBE")
+		for _, l := range mark {
+			lines = append(lines, center(l, w))
 		}
+		_ = mw
 		lines = append(lines, "")
-		lines = append(lines, center(stDim.Render("stream probe  ·  HLS · LL-HLS · LHLS · DASH · LL-DASH"), w))
+		lines = append(lines, center(stDim.Render("native stream probe  ·  HLS · LL-HLS · LHLS · DASH · LL-DASH"), w))
 	}
 	lines = append(lines, "")
 
-	// Feature chips row.
+	// Capability chips.
 	var chips []string
 	for _, c := range []struct {
 		name string
 		st   lipgloss.Style
 	}{
-		{"HLS", stBadgeBlue}, {"LL-HLS", stBadgeTeal}, {"LHLS", stBadge}, {"DASH", stBadgeBlue}, {"LL-DASH", stBadgeTeal},
+		{"Native parsers", stBadgeTeal}, {"ABR", stBadgeBlue}, {"Preview", stBadge}, {"ClearKey / CENC", stBadgeAmber},
 	} {
 		chips = append(chips, c.st.Render(" "+c.name+" "))
 	}
-	lines = append(lines, center(strings.Join(chips, " "), w))
-	lines = append(lines, "")
+	// Drop chips that do not fit on one line.
+	for len(chips) > 0 && swidth(strings.Join(chips, " ")) > w-4 {
+		chips = chips[:len(chips)-1]
+	}
+	if len(chips) > 0 {
+		lines = append(lines, center(strings.Join(chips, " "), w))
+		lines = append(lines, "")
+	}
 
 	// Input card.
-	cardW := 86
+	cardW := 84
 	if cardW > w-6 {
 		cardW = w - 6
 	}
@@ -59,6 +174,10 @@ func (m *Model) viewLanding() string {
 		cardW = 36
 	}
 	innerW := cardW - 4
+	label := stAccent.Render("MANIFEST URL")
+	if swidth(label) < innerW {
+		label += stFaint.Render(strings.Repeat("─", max0(innerW-swidth(label)-1)))
+	}
 	prompt := lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color(colTeal)).Render("› ")
 	inputText := string(m.input)
 	avail := innerW - 3
@@ -76,11 +195,11 @@ func (m *Model) viewLanding() string {
 		inputLine = prompt + stText.Render(inputText) + lipgloss.NewStyle().Foreground(lipgloss.Color(colTeal)).Render("▌")
 	}
 	cardLines := []string{
+		" " + label,
 		"",
-		inputLine,
+		" " + inputLine,
 		"",
-		stFaint.Render("Paste an HLS or DASH manifest URL and press Enter"),
-		"",
+		" " + stFaint.Render("Paste an HLS (.m3u8) or DASH (.mpd) URL and press Enter"),
 	}
 	card := lipgloss.NewStyle().
 		Border(lipgloss.RoundedBorder()).
@@ -88,7 +207,6 @@ func (m *Model) viewLanding() string {
 		Padding(0, 1).
 		Width(cardW - 2).
 		Render(strings.Join(cardLines, "\n"))
-	// Center the card manually (avoid lipgloss.Place background artifacts).
 	for _, cl := range strings.Split(card, "\n") {
 		lines = append(lines, strings.Repeat(" ", max0((w-swidth(cl))/2))+cl)
 	}
@@ -97,6 +215,12 @@ func (m *Model) viewLanding() string {
 		lines = append(lines, center(stErr.Render("✗ "+m.inputErr), w))
 	}
 	lines = append(lines, "")
+	// Action buttons (visual; clickable in mouse mode).
+	probeBtn := stTabActive.Render("  Enter · Probe  ")
+	clearBtn := stFaint.Render("[ Ctrl+U clear ]")
+	lines = append(lines, center(probeBtn+"  "+clearBtn, w))
+	lines = append(lines, "")
+
 	// Active options.
 	prefetch := "on"
 	if m.cfg.NoPrefetch || !m.cfg.PrefetchHints {
@@ -106,14 +230,14 @@ func (m *Model) viewLanding() string {
 	if m.cfg.Segments == 0 {
 		segs = "all"
 	}
-	opt := "workers " + fmtInt(int64(m.cfg.Concurrency)) + "  ·  segments " + segs + "  ·  prefetch " + prefetch
+	opt := fmt.Sprintf("workers %s  ·  segments %s  ·  prefetch %s", fmtInt(int64(m.cfg.Concurrency)), segs, prefetch)
 	if m.cfg.Duration > 0 {
 		opt += "  ·  limit " + m.cfg.Duration.String()
 	}
 	lines = append(lines, center(stFaint.Render(opt), w))
 	lines = append(lines, "")
 	keys := stDim.Render("enter") + stFaint.Render(" probe   ") +
-		stDim.Render("ctrl+u") + stFaint.Render(" clear   ") +
+		stDim.Render("?") + stFaint.Render(" help   ") +
 		stDim.Render("ctrl+c") + stFaint.Render(" quit")
 	lines = append(lines, center(keys, w))
 
