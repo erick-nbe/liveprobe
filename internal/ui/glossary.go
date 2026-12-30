@@ -22,7 +22,7 @@ var glossaryEntries = []glossaryEntry{
 	{"MPD validation", "Structural ISO 23009-1 / DASH-IF checks plus XSD-derived validation applied to every parsed MPD; findings surface as dash-spec-* issues and the dash.mpd-structure conformance check."},
 	{"MPD XSD", "MPEG-DASH MPD XML Schema validation (ISO/IEC 23009-1 6th edition): element order/cardinality, unknown/missing/prohibited attributes, simple-type enums/patterns/lists/bounds and text content; issues surface as dash-spec-mpd-xsd-*."},
 	{"ISO DASH profiles", "ISO/IEC 23009-1 profile rules for Live, On-Demand and extended profiles: required SegmentTemplate/SegmentBase addressing, static MPD for on-demand, Period addressing restrictions and multi-video main role."},
-	{"CMAF profile", "DASH CMAF core profile (urn:mpeg:dash:profile:cmaf:2019): contentType and matching <contentType>/mp4 mimeType, segmentAlignment/subsegmentAlignment, startWithSAP 1 or 2, structural containerProfiles brand cmfc/cmf2 and self-initializing subsegmentStartsWithSAP."},
+	{"CMAF profile", "DASH CMAF core profile (urn:mpeg:dash:profile:cmaf:2019): MPD rules (contentType/mimeType, alignment, startWithSAP 1/2, containerProfiles brand, self-initializing subsegmentStartsWithSAP) plus engine media checks for init ftyp brands cmfc/cmf2, segment styp brands msdh/msix and sidx reference_type/SAP/timescale/reference_ID (cmaf-brand/cmaf-sidx issues)."},
 	{"DASH descriptors", "DASH annotations parsed into the MPD model and validated: ProgramInformation, Accessibility, Viewpoint, Rating, Label/GroupLabel, ContentComponent, SubRepresentation, Subset and FramePacking."},
 	{"ProgramInformation", "DASH MPD metadata (lang, moreInformationURL, Title, Source, Copyright); multiple entries require @lang."},
 	{"ContentComponent", "DASH AdaptationSet child describing one media content component (id/lang/contentType/par/tag + accessibility/role/rating/viewpoint); id unique and must not repeat AdaptationSet @lang/@contentType/@par."},
@@ -39,7 +39,7 @@ var glossaryEntries = []glossaryEntry{
 	{"RFC 8216bis", "HTTP Live Streaming 2nd Edition (draft-pantos-hls-rfc8216bis): playlist tags, LL-HLS, Content Steering and validation requirements."},
 	{"DASH-IF IOP", "DASH Industry Forum Interoperability Points: profiles and guidelines built on ISO/IEC 23009-1, validated by the conformance checklist."},
 	{"HbbTV", "HbbTV 1.5 DASH profile (urn:hbbtv:dash:profile:isoff-live:2012): DASH-IF schematron rules forbid subsegmentAlignment=true and subsegmentStartsWithSAP 1/2, constrain SAP=3 targets, Representation BaseURL and SegmentTemplate presence, and require segmentAlignment with DASH-IF guideline."},
-	{"DVB-DASH", "ETSI TS 103 285 DVB profile: live vs on-demand profiles, SegmentTemplate/alignment/SAP/maxSegmentDuration, xxx/mp4 mimeType, audio/video constraints, ContentProtection, stpp subtitles, TV-Anytime/SCTE-35 events, reporting, period continuity, limits, UTC timing, audio bandwidth share, codecs/resolution tables and availabilityTimeOffset <= duration/timescale."},
+	{"DVB-DASH", "ETSI TS 103 285 DVB profile: live vs on-demand profiles, SegmentTemplate/alignment/SAP/maxSegmentDuration, xxx/mp4 mimeType, audio/video constraints, ContentProtection, stpp subtitles, TV-Anytime/SCTE-35 events (including structural splice_info_section binary validation), reporting, period continuity, limits, UTC timing, HTTPS TLS bitrate advisory, audio bandwidth share, codecs/resolution tables and availabilityTimeOffset <= duration/timescale."},
 	{"CTA WAVE", "CTA WAVE test-content media profile (urn:cta:wave:test-content-media-profile:2022) validated for cmaf:2019, static single-Period/single-AdaptationSet structure, ProgramInformation Source/Copyright, SegmentTemplate+SegmentTimeline without startNumber, codecs and mimeType."},
 	{"Conformance", "Structured Apple HLS / DASH-IF compliance checklist derived from the live snapshot: pass, warn, fail, info, n/a or pending with evidence."},
 	{"LL-HLS", "Low-Latency HLS: HLS extension using partial segments (EXT-X-PART), preload hints and blocking playlist reload to reduce latency."},
@@ -89,7 +89,7 @@ var glossaryEntries = []glossaryEntry{
 	{"HOLD-BACK", "HLS server-control value: recommended full-segment hold-back; RFC 8216bis requires >=3x target duration (PART-HOLD-BACK >=2x part target)."},
 	{"PART-TARGET", "LL-HLS EXT-X-PART-INF PART-TARGET: maximum partial segment duration used for hold-back and blocking reload."},
 	{"Blocking Playlist Reload", "LL-HLS feature (CAN-BLOCK-RELOAD=YES): playlist request blocks until a requested media sequence/part exists."},
-	{"Preload Hints", "LL-HLS feature announcing the next part/segment URI and optional byte range via EXT-X-PRELOAD-HINT."},
+	{"Preload Hints", "LL-HLS feature announcing the next part/segment/map URI and optional byte range via EXT-X-PRELOAD-HINT; TYPE must be PART or MAP, at most one hint per TYPE is allowed and PART/MAP hints are fetched ahead (MAP as init prefetch)."},
 	{"EXT-X-DATERANGE", "HLS tag describing timed metadata (ads, SCTE-35, chapters) with START/END/DURATION and X- attributes."},
 	{"EXT-X-PROGRAM-DATE-TIME", "HLS tag mapping a media segment to wall-clock UTC; used for live latency estimates and timeline alignment."},
 	{"EXT-X-BYTERANGE", "HLS tag fetching only a byte range of a resource (also used by I-frame playlists and shared segments)."},
@@ -347,6 +347,12 @@ func (m *Model) contextGlossaryTerms() []string {
 				}
 				if is.Code == "dash-spec-cmaf-profile" {
 					terms = append([]string{"CMAF profile", "MPD validation"}, terms...)
+				}
+				if is.Code == "cmaf-brand" {
+					terms = append([]string{"CMAF profile", "MPD validation"}, terms...)
+				}
+				if is.Code == "cmaf-sidx" {
+					terms = append([]string{"CMAF profile", "sidx", "MPD validation"}, terms...)
 				}
 				if is.Code == "dash-spec-hbbtv-profile" {
 					terms = append([]string{"HbbTV", "MPD validation"}, terms...)
