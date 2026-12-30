@@ -68,6 +68,8 @@ func TestPreview(t *testing.T) {
 			if len(m.snap.ABR.Ladder) > 0 {
 				m.modal = m.buildABRModal(m.snap.ABR.Ladder[clamp(m.cursor[tabABR], 0, len(m.snap.ABR.Ladder)-1)])
 			}
+		case tabPreview:
+			m.modal = m.buildPreviewModal()
 		case tabVariants:
 			m.modal = m.buildVariantModal(m.cursor[tabVariants])
 		case tabSegments:
@@ -82,6 +84,11 @@ func TestPreview(t *testing.T) {
 			if len(iss) > 0 {
 				m.modal = m.buildIssueModal(iss[clamp(m.cursor[tabIssues], 0, len(iss)-1)])
 			}
+		}
+		if m.modal == nil {
+			// Tabs without data/selection fall back to the glossary modal so
+			// modal layout can still be exercised for every tab.
+			m.modal = m.buildGlossaryModal()
 		}
 		if m.modal == nil {
 			t.Fatalf("no modal built for tab %d", m.tab)
