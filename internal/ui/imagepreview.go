@@ -398,6 +398,9 @@ func previewItemLabel(it previewItem) string {
 	if it.TileTotal > 1 {
 		name += fmt.Sprintf(" · tile %d/%d", it.TileIndex+1, it.TileTotal)
 	}
+	if f.Label != "" {
+		name += " · " + f.Label
+	}
 	return name
 }
 

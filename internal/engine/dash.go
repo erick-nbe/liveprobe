@@ -503,6 +503,12 @@ func applyDASHTaskImage(t *task, rep dash.Representation) {
 		t.preview = true
 		t.tile = rep.ThumbnailTile
 	}
+	lm := strings.ToLower(rep.MimeType)
+	lc := strings.ToLower(rep.Codecs)
+	if rep.Kind == "subtitle" || strings.Contains(lm, "vtt") || strings.Contains(lm, "ttml") ||
+		strings.HasPrefix(lc, "wvtt") || strings.HasPrefix(lc, "stpp") {
+		t.previewText = true
+	}
 }
 
 func (ds *dashState) registerPeriodVariants(e *Engine, periodIdx int) {

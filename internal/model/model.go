@@ -521,21 +521,24 @@ type ABRReport struct {
 // the UI can render in the terminal. Data holds the original image bytes and is
 // omitted from JSON exports; metadata remains serialisable.
 type PreviewFrame struct {
-	ID          string `json:"id"`
-	VariantID   string `json:"variant_id,omitempty"`
-	VariantName string `json:"variant_name,omitempty"`
-	Kind        string `json:"kind,omitempty"` // image, text
-	URL         string `json:"url,omitempty"`
-	Mime        string `json:"mime,omitempty"`
-	Sequence    int64  `json:"sequence,omitempty"`
-	PartIndex   int    `json:"part_index,omitempty"`
-	Width       int    `json:"width,omitempty"`
-	Height      int    `json:"height,omitempty"`
-	TileCols    int    `json:"tile_cols,omitempty"`
-	TileRows    int    `json:"tile_rows,omitempty"`
-	Bytes       int64  `json:"bytes,omitempty"`
-	Text        string `json:"text,omitempty"`
-	Data        []byte `json:"-"`
+	ID          string  `json:"id"`
+	VariantID   string  `json:"variant_id,omitempty"`
+	VariantName string  `json:"variant_name,omitempty"`
+	Kind        string  `json:"kind,omitempty"` // image, text
+	URL         string  `json:"url,omitempty"`
+	Mime        string  `json:"mime,omitempty"`
+	Sequence    int64   `json:"sequence,omitempty"`
+	PartIndex   int     `json:"part_index,omitempty"`
+	Width       int     `json:"width,omitempty"`
+	Height      int     `json:"height,omitempty"`
+	TileCols    int     `json:"tile_cols,omitempty"`
+	TileRows    int     `json:"tile_rows,omitempty"`
+	Bytes       int64   `json:"bytes,omitempty"`
+	Label       string  `json:"label,omitempty"`
+	StartSec    float64 `json:"start_sec,omitempty"`
+	EndSec      float64 `json:"end_sec,omitempty"`
+	Text        string  `json:"text,omitempty"`
+	Data        []byte  `json:"-"`
 }
 
 // Snapshot is an immutable-ish copy of the engine state for the UI.

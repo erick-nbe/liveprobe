@@ -51,6 +51,7 @@ type task struct {
 	holdBack        float64 // HLS hold-back seconds for live latency estimate
 	headerEnc       string  // encryption method declared even if unsupported
 	preview         bool    // resource is an image/thumbnail candidate for preview
+	previewText     bool    // resource is a subtitle/text candidate for preview
 	tile            string  // optional COLSxROWS thumbnail tile layout
 }
 
@@ -58,6 +59,7 @@ type taskResult struct {
 	res       *model.SegmentResult
 	initData  *media.InitData
 	imageData []byte
+	textData  []byte
 }
 
 func (e *Engine) beginActive(t *task, now time.Time) {
@@ -236,8 +238,11 @@ func (e *Engine) executeTask(parent context.Context, t *task) *taskResult {
 	}
 
 	captureImage := t.preview || isImageHint(hint)
+	captureText := t.previewText || isSubtitleURL(t.url)
 	const maxPreviewResourceBytes = 4 << 20
+	const maxPreviewTextBytes = 256 << 10
 	var rawImage []byte
+	var rawText []byte
 	var (
 		events       []model.ChunkEvent
 		lastEvtAt    time.Duration
@@ -285,6 +290,9 @@ func (e *Engine) executeTask(parent context.Context, t *task) *taskResult {
 		OnHeaders: func(m *netx.Meta) {
 			meta = m
 			setHeaders(m)
+			if isSubtitleContentType(m.ContentType) {
+				captureText = true
+			}
 			e.updateActive(t, func(dl *model.ActiveDownload) {
 				dl.Status = "downloading"
 				dl.HeadersAt = true
@@ -309,6 +317,13 @@ func (e *Engine) executeTask(parent context.Context, t *task) *taskResult {
 					need = len(chunk)
 				}
 				rawImage = append(rawImage, chunk[:need]...)
+			}
+			if captureText && len(rawText) < maxPreviewTextBytes {
+				need := maxPreviewTextBytes - len(rawText)
+				if need > len(chunk) {
+					need = len(chunk)
+				}
+				rawText = append(rawText, chunk[:need]...)
 			}
 			if isInit {
 				if len(rawInit) < 32<<20 {
@@ -469,7 +484,28 @@ func (e *Engine) executeTask(parent context.Context, t *task) *taskResult {
 	if captureImage && res.Valid && len(rawImage) > 0 {
 		tr.imageData = rawImage
 	}
+	if captureText && res.Valid && len(rawText) > 0 {
+		tr.textData = rawText
+	}
 	return tr
+}
+
+func isSubtitleURL(u string) bool {
+	l := strings.ToLower(u)
+	if i := strings.IndexAny(l, "?#"); i >= 0 {
+		l = l[:i]
+	}
+	for _, suf := range []string{".vtt", ".ttml", ".dfxp"} {
+		if strings.HasSuffix(l, suf) {
+			return true
+		}
+	}
+	return false
+}
+
+func isSubtitleContentType(ct string) bool {
+	l := strings.ToLower(ct)
+	return strings.Contains(l, "text/vtt") || strings.Contains(l, "ttml") || strings.Contains(l, "webvtt")
 }
 
 func isImageHint(hint string) bool {

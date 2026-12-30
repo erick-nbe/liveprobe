@@ -188,3 +188,40 @@ func TestPreviewTabLayoutAndKeys(t *testing.T) {
 		t.Errorf("metadata-only preview should show unavailable placeholder:\n%s", out)
 	}
 }
+
+func TestPreviewTextCueFrames(t *testing.T) {
+	snap := model.Snapshot{
+		Previews: []model.PreviewFrame{
+			{ID: "s1:cue:1", VariantID: "subs", VariantName: "captions", Kind: "text", Mime: "text/vtt", Sequence: 1, Label: "cue 1", StartSec: 1, EndSec: 3, Text: "09:00:01.000 → 09:00:03.000\nHello from subtitle"},
+			{ID: "s1:cue:2", VariantID: "subs", VariantName: "captions", Kind: "text", Mime: "text/vtt", Sequence: 1, Label: "cue 2", StartSec: 3, EndSec: 5, Text: "09:00:03.000 → 09:00:05.000\nSecond cue text"},
+		},
+	}
+	m := &Model{width: 110, height: 30, state: screenDash, haveSnap: true, snap: snap, previewLayout: 4, segFilterVar: -1, cfg: engine.DefaultConfig()}
+	m.tab = tabPreview
+	out := stripANSI(m.View())
+	if !strings.Contains(out, "cue 1") || !strings.Contains(out, "Hello from subtitle") || !strings.Contains(out, "Second cue text") {
+		t.Errorf("subtitle text frames not rendered in preview tab:\n%s", out)
+	}
+	lines := strings.Split(out, "\n")
+	if len(lines) != m.height {
+		t.Errorf("preview text lines=%d want %d", len(lines), m.height)
+	}
+	for i, l := range lines {
+		if ansi.StringWidth(l) > m.width {
+			t.Errorf("line %d too wide: %d", i, ansi.StringWidth(l))
+		}
+	}
+	m.handleDashKey(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("enter")})
+	if m.modal == nil || !strings.Contains(m.modal.title, "cue 1") {
+		t.Fatalf("zoom text preview modal=%+v", m.modal)
+	}
+	modal := stripANSI(m.viewModal())
+	if !strings.Contains(modal, "Hello from subtitle") {
+		t.Errorf("text zoom modal missing cue text:\n%s", modal)
+	}
+	// Text preview items must not be treated as tile grids and must label cue.
+	items := m.previewItems()
+	if len(items) != 2 || previewItemLabel(items[0]) != "captions #1 · cue 1" {
+		t.Errorf("preview items=%+v label=%q", items, previewItemLabel(items[0]))
+	}
+}

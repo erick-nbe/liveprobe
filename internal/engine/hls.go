@@ -1236,6 +1236,9 @@ func (r *hlsRunner) scheduleSegment(ctx context.Context, pl *hls.MediaPlaylist, 
 	t.holdBack = holdBack
 	t.init = init
 	t.iframe = r.kind == "iframe"
+	if r.kind == "subtitle" {
+		t.previewText = true
+	}
 	t.hint = hintForContainer(seg.URI)
 	if seg.Gap {
 		// EXT-X-GAP: do not fetch; record an issue only.
@@ -1307,6 +1310,9 @@ func (r *hlsRunner) schedulePartWithPDT(ctx context.Context, pl *hls.MediaPlayli
 	t.independentPart = part.Independent
 	t.init = init
 	t.iframe = r.kind == "iframe"
+	if r.kind == "subtitle" {
+		t.previewText = true
+	}
 	t.hint = hintForContainer(part.URI)
 	t.enc = r.resolveEnc(ctx, part.Key, part.Sequence)
 	t.headerEnc = encMethodName(t.enc)

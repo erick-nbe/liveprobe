@@ -783,6 +783,9 @@ func (e *Engine) finishTask(t *task, tr *taskResult) {
 	if len(tr.imageData) > 0 && res.Valid {
 		e.addPreviewLocked(t, res, tr.imageData)
 	}
+	if len(tr.textData) > 0 && res.Valid {
+		e.addTextPreviewsLocked(t, res, tr.textData)
+	}
 	if vs != nil {
 		e.applyVariantLocked(vs, t, res, tr.initData)
 		e.analyzeResultLocked(vs, t, res, tr.initData)
@@ -1380,15 +1383,22 @@ func (e *Engine) Snapshot() model.Snapshot {
 	snap.Features = abrFeature(snap.Features, snap.ABR)
 	if len(e.previews) > 0 {
 		snap.Previews = append([]model.PreviewFrame(nil), e.previews...)
-		tiled := 0
+		tiled, textFrames := 0, 0
 		for _, p := range snap.Previews {
 			if p.TileCols > 1 && p.TileRows > 1 {
 				tiled++
 			}
+			if p.Kind == "text" {
+				textFrames++
+			}
 		}
-		det := fmt.Sprintf("%d image frame(s)", len(snap.Previews))
+		imgFrames := len(snap.Previews) - textFrames
+		det := fmt.Sprintf("%d image frame(s)", imgFrames)
 		if tiled > 0 {
 			det += fmt.Sprintf(" · %d tiled thumbnail sprite(s)", tiled)
+		}
+		if textFrames > 0 {
+			det += fmt.Sprintf(" · %d subtitle cue(s)", textFrames)
 		}
 		snap.Features = previewFeature(snap.Features, det)
 	}
@@ -1409,7 +1419,7 @@ func previewFeature(features []model.Feature, detail string) []model.Feature {
 // addPreviewLocked stores bounded image bytes captured from a completed image
 // resource. Caller holds e.mu.
 func (e *Engine) addPreviewLocked(t *task, res *model.SegmentResult, data []byte) {
-	const maxPreviews = 32
+	const maxPreviews = 64
 	const maxPreviewTotalBytes = 24 << 20
 	if len(e.previews) >= maxPreviews || e.previewBytes+int64(len(data)) > maxPreviewTotalBytes {
 		return
