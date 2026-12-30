@@ -171,7 +171,8 @@ func helpLines(width int) []string {
 		"Progressive downloads: live chunk arrival graph, bytes/samples observed while streaming, TTFB, throughput, HTTP/edge metadata.",
 		"Checks: TS sync/continuity/PCR, container validity, decode timeline gaps/overlaps, keyframe-at-start, declared vs measured codec/res/fps.",
 		"Encryption: AES-128/256-CBC/CTR, HLS SAMPLE-AES (MPEG-TS and fMP4/CENC) and ClearKey/CENC cenc/cens/cbc1/cbcs are decrypted for analysis with keys; non-identity DRM is flagged, not decrypted.",
-		"DASH/ABR/preview: SegmentTemplate/Timeline/List/Base (sidx/WebM Cues), ContentSteering, MPD Patch, lazy xlink, EventStream/emsg, UTCTiming, availability, multi-period; ABR ladder validation; terminal preview of DASH thumbnails/tile sprites and HLS image segments.",
+		"DASH/ABR/preview: SegmentTemplate/Timeline/List/Base (sidx/WebM Cues), ContentSteering, expanded MPD Patch XPath, lazy xlink, EventStream/emsg, UTCTiming, availability, multi-period; ABR ladder validation; terminal preview of DASH thumbnails/tile sprites and HLS image segments.",
+		"HLS Content Steering: EXT-X-CONTENT-STEERING/SERVER-URI (HTTP or data:), PATHWAY-ID filtering, PATHWAY-CLONES (HOST/PARAMS/PER-VARIANT-URIS/PER-RENDITION-URIS), TTL/RELOAD-URI refresh, _HLS_pathway/_HLS_throughput query params, 410/429 handling and 2-minute pathway penalization failover.",
 	} {
 		lines = append(lines, bullet("• "+b)...)
 	}
