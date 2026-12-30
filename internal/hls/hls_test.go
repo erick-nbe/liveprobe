@@ -191,6 +191,31 @@ func TestDateRanges(t *testing.T) {
 	}
 }
 
+func TestSkipDeltaRemovedDateRanges(t *testing.T) {
+	raw := "#EXTM3U\n#EXT-X-VERSION:10\n#EXT-X-TARGETDURATION:4\n#EXT-X-MEDIA-SEQUENCE:100\n" +
+		"#EXT-X-SERVER-CONTROL:CAN-SKIP-UNTIL=24,HOLD-BACK=12\n" +
+		"#EXT-X-SKIP:SKIPPED-SEGMENTS=3,RECENTLY-REMOVED-DATERANGES=\"ad-1\tad-2\"\n" +
+		"#EXTINF:4.0,\nseg103.ts\n#EXT-X-ENDLIST\n"
+	pl, err := ParseMedia(raw, "https://example.test/live.m3u8", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pl.SkipSegments != 3 || len(pl.RemovedDateRanges) != 2 || pl.RemovedDateRanges[0] != "ad-1" || pl.RemovedDateRanges[1] != "ad-2" {
+		t.Fatalf("skip=%d removed=%v", pl.SkipSegments, pl.RemovedDateRanges)
+	}
+	if len(pl.Segments) != 1 || pl.Segments[0].Sequence != 103 {
+		t.Fatalf("first explicit segment sequence=%+v want 103", pl.Segments)
+	}
+	if pl.LastSequence() != 103 {
+		t.Errorf("last sequence=%d want 103", pl.LastSequence())
+	}
+	// A delta-shaped playlist still parses cleanly; clients do not request
+	// _HLS_skip when the previous playlist carries EXT-X-ENDLIST.
+	if vs := ValidateMedia(pl); len(vs) != 0 {
+		t.Errorf("unexpected validation violations: %s", violationSummary(vs))
+	}
+}
+
 func TestTwitchPrefetchAndMetadata(t *testing.T) {
 	raw := "#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:2\n#EXT-X-MEDIA-SEQUENCE:277\n" +
 		"#EXT-X-TWITCH-LIVE-SEQUENCE:277\n#EXT-X-TWITCH-ELAPSED-SECS:554.000\n#EXT-X-TWITCH-TOTAL-SECS:586.000\n" +

@@ -170,6 +170,7 @@ type MediaPlaylist struct {
 	PartTarget            float64
 	HasPartInfo           bool
 	SkipSegments          int
+	RemovedDateRanges     []string
 	HoldBack              float64
 	Segments              []Segment
 	TrailingParts         []Part
@@ -883,6 +884,13 @@ func ParseMedia(raw, baseURL string, importedVars map[string]string) (*MediaPlay
 				p.SkipSegments = n
 				msn += int64(n)
 				nextMSN += int64(n)
+			}
+			if v, ok := attrs["RECENTLY-REMOVED-DATERANGES"]; ok && v != "" {
+				for _, id := range strings.Split(v, "\t") {
+					if id != "" {
+						p.RemovedDateRanges = append(p.RemovedDateRanges, id)
+					}
+				}
 			}
 		case "#EXTINF":
 			// Duration may be followed by comma and title.
