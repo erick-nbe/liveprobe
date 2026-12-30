@@ -39,7 +39,7 @@ const (
 	tabCount
 )
 
-var tabNames = []string{"Overview", "Variants", "ABR", "Segments", "Preview", "Manifest", "Issues", "Conformance"}
+var tabNames = []string{"Overview", "Variants", "ABR", "Segments", "Preview", "Manifest", "Issues", "Checks"}
 
 type modalState struct {
 	title  string

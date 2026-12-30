@@ -255,7 +255,7 @@ func (m *Model) viewHeader() string {
 	return panel("", []string{line1, line2}, w, 4, colBorder, false)
 }
 
-var tabShortNames = []string{"Ovw", "Var", "ABR", "Seg", "Prv", "Mfd", "Iss", "Cnf"}
+var tabShortNames = []string{"Ovw", "Var", "ABR", "Seg", "Prv", "Mfd", "Iss", "Chk"}
 
 func (m *Model) viewTabs() string {
 	type btn struct {
@@ -277,9 +277,9 @@ func (m *Model) viewTabs() string {
 	}
 	var btns []btn
 	switch {
-	case m.width >= 126:
-		btns = allBtns
 	case m.width >= 120:
+		btns = allBtns
+	case m.width >= 104:
 		btns = []btn{allBtns[0], allBtns[1], allBtns[3]}
 	case m.width >= 72:
 		btns = []btn{allBtns[0], allBtns[3]}
@@ -306,8 +306,7 @@ func (m *Model) viewTabs() string {
 	build := func(names []string) (string, []th) {
 		var b strings.Builder
 		var hs []th
-		x := 1
-		b.WriteByte(' ')
+		x := 0
 		for i := 0; i < int(tabCount); i++ {
 			if i > 0 {
 				sep := stFaint.Render("│")
