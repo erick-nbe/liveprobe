@@ -23,39 +23,41 @@ import (
 
 // hlsAggregate gathers stream-level HLS/LL-HLS/LHLS features across variants.
 type hlsAggregate struct {
-	variants        int
-	parts           bool
-	blockingReload  bool
-	preloadHints    bool
-	prefetch        bool
-	prefetchTag     string
-	xPrefetch       bool
-	chunked         bool
-	fmp4            bool
-	ts              bool
-	aes128          bool
-	drm             bool
-	sampleAES       bool
-	iframe          bool
-	images          bool
-	steering        bool
-	steeringErr     string
-	steeringDetail  string
-	altAudio        bool
-	subtitles       bool
-	independent     bool
-	deltaUpdates    bool
-	renditionReport bool
-	liveSet         bool
-	live            bool
-	partTarget      float64
-	holdBack        float64
-	partHoldBack    float64
-	targetDur       float64
-	unknownTags     map[string]bool
-	lastPDT         time.Time
-	lastPDTEnd      time.Time
-	sessionData     map[string]string
+	variants          int
+	parts             bool
+	blockingReload    bool
+	preloadHints      bool
+	prefetch          bool
+	prefetchTag       string
+	xPrefetch         bool
+	chunked           bool
+	fmp4              bool
+	ts                bool
+	aes128            bool
+	drm               bool
+	sampleAES         bool
+	iframe            bool
+	images            bool
+	steering          bool
+	steeringErr       string
+	steeringDetail    string
+	altAudio          bool
+	subtitles         bool
+	independent       bool
+	deltaUpdates      bool
+	skipSegments      int
+	removedDateRanges int
+	renditionReport   bool
+	liveSet           bool
+	live              bool
+	partTarget        float64
+	holdBack          float64
+	partHoldBack      float64
+	targetDur         float64
+	unknownTags       map[string]bool
+	lastPDT           time.Time
+	lastPDTEnd        time.Time
+	sessionData       map[string]string
 }
 
 type hlsKeyEntry struct {
@@ -124,6 +126,9 @@ type hlsRunner struct {
 	lastErrMsg   string
 	initialRaw   string
 	initialMeta  *netx.Meta
+	seenFirst    int64
+	seenLast     int64
+	seenAny      bool
 }
 
 func (r *hlsRunner) currentURI() string {
@@ -756,47 +761,42 @@ func (r *hlsRunner) run() {
 		if blocking {
 			nextMsn, nextPart, hasPart := nextWanted(pl)
 			reqURL := addBlockingQuery(r.currentURI(), nextMsn, nextPart, hasPart)
+			if r.canRequestDelta(pl, fetchedAt) {
+				reqURL = addDeltaQuery(reqURL, pl)
+			}
 			timeout := e.cfg.PlaylistTimeout
 			if min := time.Duration(pl.TargetDuration*3.5*float64(time.Second)) + 4*time.Second; timeout < min {
 				timeout = min
 			}
-			resp, err := e.fetchPlaylist(ctx, reqURL, "", timeout)
+			newPl, newRaw, newMeta, newBase, err := r.fetchPlaylistUpdate(ctx, reqURL, timeout)
 			if ctx.Err() != nil {
 				return
 			}
-			if err == nil && resp != nil && len(resp.Body) > 0 {
-				newRaw := string(resp.Body)
-				newBase := resolveBaseURL(r.currentURI(), resp.Meta.FinalURL)
-				if newPl, perr := hls.ParseMedia(newRaw, newBase, r.imported); perr == nil {
-					e.notePlaylistFetch(true)
-					pl, raw, meta, base = newPl, newRaw, resp.Meta, newBase
-					fetchedAt = time.Now()
-					fetchMs = float64(resp.Meta.Duration.Microseconds()) / 1000.0
-					r.blockFails = 0
-					r.playlistFail = 0
-					continue
-				}
+			if err == nil && newPl != nil {
+				e.notePlaylistFetch(true)
+				pl, raw, meta, base = newPl, newRaw, newMeta, newBase
+				fetchedAt = time.Now()
+				fetchMs = float64(newMeta.Duration.Microseconds()) / 1000.0
+				r.blockFails = 0
+				r.playlistFail = 0
+				continue
 			}
 			// Blocking reload failed (timeout / HTTP error): try a plain refresh.
 			r.blockFails++
 			if !sleep(200 * time.Millisecond) {
 				return
 			}
-			resp, err = e.fetchPlaylist(ctx, r.currentURI(), "", e.cfg.PlaylistTimeout)
+			newPl, newRaw, newMeta, newBase, err = r.fetchPlaylistUpdate(ctx, r.currentURI(), e.cfg.PlaylistTimeout)
 			if ctx.Err() != nil {
 				return
 			}
-			if err == nil && resp != nil {
+			if err == nil && newPl != nil {
 				e.notePlaylistFetch(true)
-				newRaw := string(resp.Body)
-				newBase := resolveBaseURL(r.currentURI(), resp.Meta.FinalURL)
-				if newPl, perr := hls.ParseMedia(newRaw, newBase, r.imported); perr == nil {
-					pl, raw, meta, base = newPl, newRaw, resp.Meta, newBase
-					fetchedAt = time.Now()
-					fetchMs = float64(resp.Meta.Duration.Microseconds()) / 1000.0
-					r.playlistFail = 0
-					continue
-				}
+				pl, raw, meta, base = newPl, newRaw, newMeta, newBase
+				fetchedAt = time.Now()
+				fetchMs = float64(newMeta.Duration.Microseconds()) / 1000.0
+				r.playlistFail = 0
+				continue
 			}
 			e.notePlaylistFetch(false)
 			r.onRefreshError(ctx, err, "blocking reload + fallback failed")
@@ -810,11 +810,15 @@ func (r *hlsRunner) run() {
 		if !sleep(wait) {
 			return
 		}
-		resp, err := e.fetchPlaylist(ctx, r.currentURI(), "", e.cfg.PlaylistTimeout)
+		reqURL := r.currentURI()
+		if r.canRequestDelta(pl, fetchedAt) {
+			reqURL = addDeltaQuery(reqURL, pl)
+		}
+		newPl, newRaw, newMeta, newBase, err := r.fetchPlaylistUpdate(ctx, reqURL, e.cfg.PlaylistTimeout)
 		if ctx.Err() != nil {
 			return
 		}
-		if err != nil || resp == nil {
+		if err != nil || newPl == nil {
 			e.notePlaylistFetch(false)
 			r.onRefreshError(ctx, err, "playlist refresh failed")
 			if !r.backoff(ctx, sleep) {
@@ -822,20 +826,10 @@ func (r *hlsRunner) run() {
 			}
 			continue
 		}
-		newRaw := string(resp.Body)
-		newBase := resolveBaseURL(r.currentURI(), resp.Meta.FinalURL)
-		newPl, perr := hls.ParseMedia(newRaw, newBase, r.imported)
-		if perr != nil {
-			r.onRefreshError(ctx, perr, "playlist refresh parse failed")
-			if !r.backoff(ctx, sleep) {
-				return
-			}
-			continue
-		}
 		e.notePlaylistFetch(true)
-		pl, raw, meta, base = newPl, newRaw, resp.Meta, newBase
+		pl, raw, meta, base = newPl, newRaw, newMeta, newBase
 		fetchedAt = time.Now()
-		fetchMs = float64(resp.Meta.Duration.Microseconds()) / 1000.0
+		fetchMs = float64(newMeta.Duration.Microseconds()) / 1000.0
 		if r.playlistFail > 0 {
 			r.playlistFail = 0
 		}
@@ -966,6 +960,148 @@ func (e *Engine) fetchPlaylist(ctx context.Context, rawURL, rangeHdr string, tim
 	return e.fetcher.FetchManifest(cctx, rawURL, rangeHdr, nil)
 }
 
+// playlistCoverage returns the logical Media Sequence Number window covered
+// by a parsed playlist. For delta updates the skipped prefix is part of the
+// covered window (restored from the previous playlist).
+func playlistCoverage(pl *hls.MediaPlaylist) (first, last int64, ok bool) {
+	update := func(seq int64) {
+		if !ok {
+			first, last, ok = seq, seq, true
+			return
+		}
+		if seq < first {
+			first = seq
+		}
+		if seq > last {
+			last = seq
+		}
+	}
+	for _, seg := range pl.Segments {
+		update(seg.Sequence)
+	}
+	for _, part := range pl.TrailingParts {
+		update(part.Sequence)
+	}
+	if pl.SkipSegments > 0 {
+		update(pl.MediaSequence)
+		update(pl.MediaSequence + int64(pl.SkipSegments) - 1)
+	}
+	return
+}
+
+func (r *hlsRunner) notePlaylistCoverage(pl *hls.MediaPlaylist) {
+	first, last, ok := playlistCoverage(pl)
+	if !ok {
+		r.seenAny = false
+		return
+	}
+	r.seenFirst, r.seenLast, r.seenAny = first, last, true
+}
+
+// deltaBaseOK reports whether the skipped prefix of a delta playlist is
+// already covered by the previous logical playlist window (RFC 8216bis
+// 6.3.7 requires falling back to a full playlist otherwise).
+func (r *hlsRunner) deltaBaseOK(pl *hls.MediaPlaylist) bool {
+	if pl == nil || pl.SkipSegments <= 0 {
+		return true
+	}
+	if !r.seenAny {
+		return false
+	}
+	start := pl.MediaSequence
+	end := start + int64(pl.SkipSegments) - 1
+	return r.seenFirst <= start && r.seenLast >= end
+}
+
+// canRequestDelta decides whether a reload should ask for a Playlist Delta
+// Update: server advertises CAN-SKIP-UNTIL without EXT-X-ENDLIST, we have a
+// previous window, and it is no older than half the Skip Boundary.
+func (r *hlsRunner) canRequestDelta(pl *hls.MediaPlaylist, fetchedAt time.Time) bool {
+	if pl == nil || pl.EndList || pl.ServerControl == nil || pl.ServerControl.CanSkipUntil <= 0 || !r.seenAny {
+		return false
+	}
+	half := time.Duration(pl.ServerControl.CanSkipUntil * float64(time.Second) / 2)
+	if half > 0 && !fetchedAt.IsZero() && time.Since(fetchedAt) > half {
+		return false
+	}
+	return true
+}
+
+func addDeltaQuery(rawURL string, pl *hls.MediaPlaylist) string {
+	if pl == nil || pl.EndList || pl.ServerControl == nil || pl.ServerControl.CanSkipUntil <= 0 {
+		return rawURL
+	}
+	mode := "YES"
+	if pl.ServerControl.CanSkipDateRanges {
+		mode = "v2"
+	}
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		return rawURL
+	}
+	q := u.Query()
+	q.Set("_HLS_skip", mode)
+	u.RawQuery = q.Encode()
+	return u.String()
+}
+
+func stripDeltaQuery(rawURL string) string {
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		return rawURL
+	}
+	q := u.Query()
+	if !q.Has("_HLS_skip") {
+		return rawURL
+	}
+	q.Del("_HLS_skip")
+	u.RawQuery = q.Encode()
+	return u.String()
+}
+
+// fetchPlaylistUpdate fetches and parses a playlist reload. If a delta update
+// arrives whose skipped prefix is not covered by the previous playlist, it
+// reissues the request without _HLS_skip as required by RFC 8216bis 6.3.7.
+func (r *hlsRunner) fetchPlaylistUpdate(ctx context.Context, reqURL string, timeout time.Duration) (*hls.MediaPlaylist, string, *netx.Meta, string, error) {
+	e := r.e
+	resp, err := e.fetchPlaylist(ctx, reqURL, "", timeout)
+	if err != nil {
+		return nil, "", nil, "", err
+	}
+	if resp == nil || len(resp.Body) == 0 {
+		return nil, "", nil, "", errors.New("empty playlist response")
+	}
+	raw := string(resp.Body)
+	base := resolveBaseURL(reqURL, resp.Meta.FinalURL)
+	pl, perr := hls.ParseMedia(raw, base, r.imported)
+	if perr != nil {
+		return nil, raw, resp.Meta, base, perr
+	}
+	if pl.SkipSegments > 0 && !r.deltaBaseOK(pl) {
+		fullURL := stripDeltaQuery(reqURL)
+		resp2, err2 := e.fetchPlaylist(ctx, fullURL, "", timeout)
+		if err2 != nil {
+			return nil, "", nil, "", err2
+		}
+		if resp2 == nil || len(resp2.Body) == 0 {
+			return nil, "", nil, "", errors.New("empty full playlist response after delta fallback")
+		}
+		raw2 := string(resp2.Body)
+		base2 := resolveBaseURL(fullURL, resp2.Meta.FinalURL)
+		pl2, perr2 := hls.ParseMedia(raw2, base2, r.imported)
+		if perr2 != nil {
+			return nil, raw2, resp2.Meta, base2, perr2
+		}
+		e.mu.Lock()
+		e.addIssueLocked(model.SevInfo, "delta-fallback", r.vid, "latest",
+			fmt.Sprintf("%s: delta update skipped segments not present in previous playlist; requested full playlist", r.name))
+		e.version++
+		e.mu.Unlock()
+		return pl2, raw2, resp2.Meta, base2, nil
+	}
+	return pl, raw, resp.Meta, base, nil
+}
+
 // nextWanted computes blocking-reload query parameters from a playlist.
 func nextWanted(pl *hls.MediaPlaylist) (msn int64, part int, hasPart bool) {
 	lastFull := pl.MediaSequence + int64(pl.SkipSegments) + int64(len(pl.Segments)) - 1
@@ -998,6 +1134,7 @@ func addBlockingQuery(rawURL string, msn int64, part int, hasPart bool) string {
 
 func (r *hlsRunner) handlePlaylist(ctx context.Context, pl *hls.MediaPlaylist, raw string, meta *netx.Meta, base string, fetchedAt time.Time, fetchMs float64) {
 	e := r.e
+	r.notePlaylistCoverage(pl)
 	r.refresh++
 	first := r.refresh == 1
 	live := pl.Live()
@@ -1656,6 +1793,10 @@ func (r *hlsRunner) updateAggregateLocked(pl *hls.MediaPlaylist, live bool, info
 	}
 	if pl.SkipSegments > 0 {
 		a.deltaUpdates = true
+		a.skipSegments = pl.SkipSegments
+	}
+	if len(pl.RemovedDateRanges) > 0 {
+		a.removedDateRanges = len(pl.RemovedDateRanges)
 	}
 	if len(pl.Keys) > 0 {
 		for _, k := range pl.Keys {
@@ -1763,6 +1904,13 @@ func (e *Engine) applyHLSFeaturesLocked() {
 		e.setFeatureLocked("LHLS Prefetch", "yes", tag+map[bool]string{true: " + X-Prefetch header", false: ""}[a.xPrefetch])
 	} else if a.liveSet {
 		e.setFeatureLocked("LHLS Prefetch", "no", "")
+	}
+	if a.deltaUpdates {
+		det := fmt.Sprintf("EXT-X-SKIP · last skipped %d segment(s)", a.skipSegments)
+		if a.removedDateRanges > 0 {
+			det += fmt.Sprintf(" · %d date range(s) removed", a.removedDateRanges)
+		}
+		e.setFeatureLocked("Playlist Delta Updates", "yes", det)
 	}
 	if a.chunked || e.head.Chunked {
 		e.setFeatureLocked("Chunked Transfer", "yes", "progressive/chunked responses observed")

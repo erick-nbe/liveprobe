@@ -306,6 +306,9 @@ func buildHLSMediaInfo(r *hlsRunner, pl *hls.MediaPlaylist, raw string, meta *ne
 	if pl.SkipSegments > 0 {
 		rows = append(rows, kv("Skipped segments", fmt.Sprintf("%d (delta update)", pl.SkipSegments)))
 	}
+	if len(pl.RemovedDateRanges) > 0 {
+		rows = append(rows, kv("Removed date ranges", fmt.Sprintf("%d (%s)", len(pl.RemovedDateRanges), strings.Join(pl.RemovedDateRanges, ", "))))
+	}
 	tiled := 0
 	var firstTiles *hls.Tiles
 	for i := range pl.Segments {
