@@ -265,6 +265,8 @@ func conformanceContext(id string) string {
 		return "Uses Content Steering fetch/parse results, PAYWAY priority selection and pathway clone/refresh state."
 	case strings.HasPrefix(id, "dash."):
 		return "Checks DASH-IF/ISO 23009-1 manifest features and media results observed in this probe."
+	case id == "hls.playlist-structure":
+		return "Uses hls-spec-* (and legacy hls-holdback/llhls-partinf/llhls-holdback) issues from the playlist validator: versions, required tags/attributes, rendition groups and references, keys/maps, parts/server-control, skip, hints, reports, date ranges and mixed playlist tags."
 	case strings.HasPrefix(id, "hls."):
 		return "Checks Apple HLS / RFC 8216bis playlist features and segment validation observed in this probe."
 	case strings.HasPrefix(id, "health."):

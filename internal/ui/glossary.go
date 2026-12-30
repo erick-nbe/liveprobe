@@ -18,6 +18,10 @@ var glossaryEntries = []glossaryEntry{
 	{"Variant", "One rendition/representation discovered in the manifest (video, audio, subtitle, iframe, image) probed separately."},
 	// Protocols and manifests
 	{"HLS", "HTTP Live Streaming (RFC 8216/8216bis): Apple's segmented streaming protocol based on M3U8 playlists."},
+	{"HLS validation", "Structural RFC 8216bis checks applied to every multivariant and media playlist; findings surface as hls-spec-* issues and the hls.playlist-structure conformance check."},
+	{"EXT-X-TARGETDURATION", "HLS media playlist upper bound: every EXTINF rounded to the nearest integer must be <= it; required tag."},
+	{"EXT-X-SERVER-CONTROL", "HLS LL-HLS server capabilities: CAN-BLOCK-RELOAD, CAN-SKIP-UNTIL (>=6x target duration), CAN-SKIP-DATERANGES, HOLD-BACK (>=3x target duration) and PART-HOLD-BACK (>=2x part target)."},
+	{"EXT-X-START", "HLS tag with preferred playback start offset (TIME-OFFSET required, PRECISE=YES/NO); at most one per playlist."},
 	{"RFC 8216bis", "HTTP Live Streaming 2nd Edition (draft-pantos-hls-rfc8216bis): playlist tags, LL-HLS, Content Steering and validation requirements."},
 	{"DASH-IF IOP", "DASH Industry Forum Interoperability Points: profiles and guidelines built on ISO/IEC 23009-1, validated by the conformance checklist."},
 	{"Conformance", "Structured Apple HLS / DASH-IF compliance checklist derived from the live snapshot: pass, warn, fail, info, n/a or pending with evidence."},
@@ -65,7 +69,7 @@ var glossaryEntries = []glossaryEntry{
 	{"EXT-X-PREFETCH", "Legacy LHLS tag listing upcoming segment URLs to prefetch over chunked transfer before they enter the playlist."},
 	{"EXT-X-TWITCH-PREFETCH", "Twitch/IVS flavour of LHLS prefetch tag, paired with chunked segment responses and Twitch metadata tags."},
 	{"PART-HOLD-BACK", "LL-HLS server-control value: recommended client buffer of parts (>= 2-3x PART-TARGET) to absorb network jitter."},
-	{"HOLD-BACK", "HLS server-control value: recommended buffer of full segments (>= 2-3x target duration) for live playback."},
+	{"HOLD-BACK", "HLS server-control value: recommended full-segment hold-back; RFC 8216bis requires >=3x target duration (PART-HOLD-BACK >=2x part target)."},
 	{"PART-TARGET", "LL-HLS EXT-X-PART-INF PART-TARGET: maximum partial segment duration used for hold-back and blocking reload."},
 	{"Blocking Playlist Reload", "LL-HLS feature (CAN-BLOCK-RELOAD=YES): playlist request blocks until a requested media sequence/part exists."},
 	{"Preload Hints", "LL-HLS feature announcing the next part/segment URI and optional byte range via EXT-X-PRELOAD-HINT."},
@@ -295,6 +299,8 @@ func (m *Model) contextGlossaryTerms() []string {
 		return []string{"preview", "thumbnail_tile", "sprite", "tile", "Half-block", "Truecolor", "JPEG", "LCEVC"}
 	case tabManifest:
 		return []string{"MPD", "MPD Patch", "xlink", "ContentSteering", "SegmentTemplate", "SegmentTimeline", "SegmentBase", "sidx", "EventStream", "EXT-X-KEY", "EXT-X-MAP", "EXT-X-PART", "EXT-X-DEFINE", "LL-HLS", "LHLS"}
+	case tabConformance:
+		return []string{"Conformance", "HLS validation", "RFC 8216bis", "DASH-IF IOP", "HLS", "DASH", "ABR", "Health", "LCEVC", "ContentSteering", "CENC"}
 	case tabIssues:
 		terms := []string{"Health", "CENC", "DRM", "LL-HLS", "ABR", "GOP", "Keyframe interval", "Codec"}
 		issues := m.filteredIssues()
@@ -305,6 +311,10 @@ func (m *Model) contextGlossaryTerms() []string {
 				terms = append([]string{"Codec"}, terms...)
 			case "resolution-mismatch":
 				terms = append([]string{"LCEVC", "HDR"}, terms...)
+			default:
+				if strings.HasPrefix(is.Code, "hls-spec-") || is.Code == "llhls-holdback" || is.Code == "llhls-partinf" || is.Code == "hls-holdback" {
+					terms = append([]string{"HLS validation", "RFC 8216bis"}, terms...)
+				}
 			case "keyframe-start", "part-independent":
 				terms = append([]string{"IDR", "keyframe"}, terms...)
 			case "timeline-gap", "timeline-overlap", "duration-mismatch":
