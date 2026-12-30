@@ -269,6 +269,10 @@ func (m *Model) viewLanding() string {
 		m.addHit("btn:probe", "button", x0, btnY, pw, 1, "Start probing the manifest URL — key Enter")
 		m.addHit("btn:landing-clear", "button", x0+pw+2, btnY, cw, 1, "Clear the URL input — key Ctrl+U")
 	}
+	// Hover tooltip on the last line while the mouse is over a technical term.
+	if m.hoverTip != "" && len(out) > 0 {
+		out[len(out)-1] = center(stInfo.Render("ℹ ")+stDim.Render(truncate(m.hoverTip, max0(w-4))), w)
+	}
 	return strings.Join(out, "\n")
 }
 

@@ -430,6 +430,10 @@ func (m *Model) handleDashKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.help = true
 		m.helpScroll = 0
 		return m, nil
+	case "i":
+		m.modal = m.buildGlossaryModal()
+		m.modal.scroll = 0
+		return m, nil
 	case "p":
 		m.paused = !m.paused
 		if !m.paused {

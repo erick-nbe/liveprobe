@@ -107,16 +107,18 @@ func (m *Model) View() string {
 		return ""
 	}
 	m.hits = m.hits[:0]
+	var out string
 	if m.state == screenLanding {
-		return m.viewLanding()
+		out = m.viewLanding()
+	} else if m.help {
+		out = m.viewHelp()
+	} else if m.modal != nil {
+		out = m.viewModal()
+	} else {
+		out = m.viewDashboard()
 	}
-	if m.help {
-		return m.viewHelp()
-	}
-	if m.modal != nil {
-		return m.viewModal()
-	}
-	return m.viewDashboard()
+	m.registerGlossaryHits(out)
+	return out
 }
 
 func (m *Model) viewDashboard() string {
@@ -635,6 +637,26 @@ func (m *Model) viewOverview(bodyH int) string {
 		gridLines = append(gridLines, lipgloss.JoinHorizontal(lipgloss.Top, rowCards...))
 	}
 	grid := fitBlock(strings.Join(gridLines, "\n"), w, rows*cardH)
+	kpiTips := []string{
+		"Stream protocol and mode: HLS / LL-HLS / LHLS or DASH / LL-DASH, VOD vs live.",
+		"Health score (0–100) derived from validation checks; warnings and errors reduce the score.",
+		"Observed transfer throughput: current, average and peak bytes per second while downloading.",
+		"Total downloaded payload and task counts: segments, parts, prefetch items and init sections.",
+		"Live latency estimate from EXT-X-PROGRAM-DATE-TIME + hold-back; for VOD it shows TTFB (time to first byte).",
+		"Observed video/audio codec families, resolution count and B-frames (bidirectional frames add reorder delay).",
+	}
+	for idx := 0; idx < len(cards); idx++ {
+		r, c := idx/cols, idx%cols
+		cw := w / cols
+		if c == cols-1 {
+			cw = w - cw*(cols-1)
+		}
+		x := c * (w / cols)
+		y := 5 + r*cardH
+		if y+cardH <= 5+bodyH && idx < len(kpiTips) {
+			m.addHit(fmt.Sprintf("tip:kpi:%d", idx), "tip", x, y, cw, cardH, kpiTips[idx])
+		}
+	}
 	remH := bodyH - rows*cardH
 	if remH < 4 {
 		return grid

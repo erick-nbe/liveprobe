@@ -63,6 +63,9 @@ func (m *Model) viewModal() string {
 	if m.hoverID == "btn:modal-close" {
 		closeBtn = stBadgeTeal.Render("Close")
 	}
+	if m.hoverTip != "" {
+		hint = " " + stInfo.Render("ℹ ") + stDim.Render(truncate(m.hoverTip, max0(w-swidth(closeBtn)-8)))
+	}
 	var footer string
 	if swidth(hint)+swidth(closeBtn)+2 <= w {
 		footer = padRight(hint+strings.Repeat(" ", w-swidth(hint)-swidth(closeBtn)-1)+closeBtn, w)
@@ -105,6 +108,9 @@ func (m *Model) viewHelp() string {
 	if m.hoverID == "btn:help-close" {
 		closeBtn = stBadgeTeal.Render("Close")
 	}
+	if m.hoverTip != "" {
+		hint = " " + stInfo.Render("ℹ ") + stDim.Render(truncate(m.hoverTip, max0(m.width-swidth(closeBtn)-8)))
+	}
 	footer := ""
 	if swidth(hint)+swidth(closeBtn)+2 <= m.width {
 		footer = padRight(hint+strings.Repeat(" ", m.width-swidth(hint)-swidth(closeBtn)-1)+closeBtn, m.width)
@@ -133,6 +139,10 @@ func helpLines(width int) []string {
 		k("pgup/pgdn · g/G", "page · jump to top/bottom"),
 		k("enter", "open details for selected row"),
 		k("esc", "close details / cancel"),
+		k("i", "open contextual glossary & technical term explanations"),
+		k("mouse click", "tabs, toolbar buttons, preview cells, rows (click selected row again for details)"),
+		k("mouse wheel", "scroll lists, modals, help, preview pages and manifest"),
+		k("hover", "show context tooltip for controls and technical terms (glossary)"),
 		"",
 		sec("Tab actions"),
 		k("v  (Segments)", "cycle variant filter (All → each variant)"),
@@ -160,8 +170,8 @@ func helpLines(width int) []string {
 		"Per-sample NAL analysis: IDR/IRAP/CRA keyframes, B/P/I slices, GOP/keyframe intervals, DTS/PTS, composition offsets.",
 		"Progressive downloads: live chunk arrival graph, bytes/samples observed while streaming, TTFB, throughput, HTTP/edge metadata.",
 		"Checks: TS sync/continuity/PCR, container validity, decode timeline gaps/overlaps, keyframe-at-start, declared vs measured codec/res/fps.",
-		"AES-128/256-CBC and AES-256-CTR segments/init sections are decrypted for analysis. SAMPLE-AES/DRM is flagged, not decrypted.",
-		"DASH: SegmentTemplate (duration + SegmentTimeline), SegmentList, SegmentBase (sidx/WebM Cues, RepresentationIndex), EventStream, Resync, Period xlink, dynamic refresh, UTCTiming, availability windows, multi-period.",
+		"Encryption: AES-128/256-CBC/CTR, HLS SAMPLE-AES (MPEG-TS and fMP4/CENC) and ClearKey/CENC cenc/cens/cbc1/cbcs are decrypted for analysis with keys; non-identity DRM is flagged, not decrypted.",
+		"DASH/ABR/preview: SegmentTemplate/Timeline/List/Base (sidx/WebM Cues), ContentSteering, MPD Patch, lazy xlink, EventStream/emsg, UTCTiming, availability, multi-period; ABR ladder validation; terminal preview of DASH thumbnails/tile sprites and HLS image segments.",
 	} {
 		lines = append(lines, bullet("• "+b)...)
 	}

@@ -115,7 +115,11 @@ func (m *Model) viewPreview(bodyH int) string {
 			cellY := 6 + r*cellH
 			cellX := c * cellW
 			if idx < len(items) && cellY+ch <= m.height-1 {
-				tip := truncate(previewItemLabel(items[idx]), 60) + " — click to select, click again to zoom"
+				kindTip := "image frame"
+				if items[idx].TileTotal > 1 {
+					kindTip = "thumbnail_tile sprite frame"
+				}
+				tip := truncate(previewItemLabel(items[idx]), 60) + " · " + kindTip + " — click to select, click again to zoom"
 				m.addHit(fmt.Sprintf("preview:cell:%d", ci), "cell", cellX, cellY, cw, ch, tip)
 			}
 			focused := ci == m.previewFocus && idx < len(items)
