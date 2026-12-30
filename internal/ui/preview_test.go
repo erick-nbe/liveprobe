@@ -5,6 +5,7 @@ import (
 	"image"
 	"image/color"
 	"image/png"
+	"os"
 	"strings"
 	"testing"
 
@@ -223,5 +224,37 @@ func TestPreviewTextCueFrames(t *testing.T) {
 	items := m.previewItems()
 	if len(items) != 2 || previewItemLabel(items[0]) != "captions #1 · cue 1" {
 		t.Errorf("preview items=%+v label=%q", items, previewItemLabel(items[0]))
+	}
+}
+
+func TestPreviewWebPDecode(t *testing.T) {
+	data, err := os.ReadFile("testdata/preview.webp")
+	if err != nil {
+		t.Fatal(err)
+	}
+	snap := model.Snapshot{Previews: []model.PreviewFrame{{
+		ID: "webp1", VariantName: "thumbnails_webp", Kind: "image", Mime: "image/webp",
+		Width: 16, Height: 8, Sequence: 1, Bytes: int64(len(data)), Data: data,
+	}}}
+	m := &Model{width: 100, height: 30, state: screenDash, haveSnap: true, snap: snap, previewLayout: 4, segFilterVar: -1, cfg: engine.DefaultConfig()}
+	img, err := m.decodePreview(snap.Previews[0])
+	if err != nil {
+		t.Fatalf("webp decode failed: %v", err)
+	}
+	if b := img.Bounds(); b.Dx() != 16 || b.Dy() != 8 {
+		t.Fatalf("webp bounds=%v want 16x8", b)
+	}
+	lines, err := m.renderPreviewItem(m.previewItems()[0], 16, 4, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	joined := strings.Join(lines, "\n")
+	if !strings.Contains(joined, "38;2;") || !strings.Contains(joined, "▀") {
+		t.Errorf("webp preview not rendered with truecolor half blocks: %q", joined)
+	}
+	for i, l := range lines {
+		if ansi.StringWidth(l) > 16 {
+			t.Errorf("webp preview line %d too wide: %d", i, ansi.StringWidth(l))
+		}
 	}
 }

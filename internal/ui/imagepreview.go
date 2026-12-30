@@ -11,6 +11,8 @@ import (
 	"math"
 	"strings"
 
+	_ "golang.org/x/image/webp"
+
 	"liveprobe/internal/model"
 )
 
