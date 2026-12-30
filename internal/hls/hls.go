@@ -3,6 +3,7 @@ package hls
 
 import (
 	"fmt"
+	"math"
 	"net/url"
 	"path"
 	"strconv"
@@ -134,6 +135,27 @@ type RenditionReport struct {
 }
 
 // DateRange is a typed EXT-X-DATERANGE entry (RFC 8216bis 4.4.5.1).
+// Interstitial models the attributes of an EXT-X-DATERANGE tag with CLASS
+// "com.apple.hls.interstitial" (RFC 8216bis Appendix D).
+type Interstitial struct {
+	AssetURI               string   `json:"asset_uri,omitempty"`
+	AssetList              string   `json:"asset_list,omitempty"`
+	ResumeOffset           float64  `json:"resume_offset,omitempty"`
+	HasResumeOffset        bool     `json:"has_resume_offset,omitempty"`
+	PlayoutLimit           float64  `json:"playout_limit,omitempty"`
+	HasPlayoutLimit        bool     `json:"has_playout_limit,omitempty"`
+	Snap                   []string `json:"snap,omitempty"`
+	Restrict               []string `json:"restrict,omitempty"`
+	ContentMayVary         string   `json:"content_may_vary,omitempty"`
+	TimelineOccupies       string   `json:"timeline_occupies,omitempty"`
+	TimelineStyle          string   `json:"timeline_style,omitempty"`
+	SkipControlOffset      int      `json:"skip_control_offset,omitempty"`
+	HasSkipControlOffset   bool     `json:"has_skip_control_offset,omitempty"`
+	SkipControlDuration    int      `json:"skip_control_duration,omitempty"`
+	HasSkipControlDuration bool     `json:"has_skip_control_duration,omitempty"`
+	SkipControlLabelID     string   `json:"skip_control_label_id,omitempty"`
+}
+
 type DateRange struct {
 	ID              string            `json:"id"`
 	Class           string            `json:"class,omitempty"`
@@ -150,6 +172,7 @@ type DateRange struct {
 	SCTE35Out       string            `json:"scte35_out,omitempty"`
 	SCTE35In        string            `json:"scte35_in,omitempty"`
 	Cue             string            `json:"cue,omitempty"`
+	Interstitial    *Interstitial     `json:"interstitial,omitempty"`
 	ClientAttrs     map[string]string `json:"client_attrs,omitempty"`
 	Raw             string            `json:"raw,omitempty"`
 }
@@ -1022,7 +1045,7 @@ func ParseMedia(raw, baseURL string, importedVars map[string]string) (*MediaPlay
 		case "#EXT-X-DATERANGE":
 			dr := DateRange{ID: attrs["ID"], Class: attrs["CLASS"], EndOnNext: parseBoolAttr(attrs["END-ON-NEXT"]),
 				SCTE35Cmd: attrs["SCTE35-CMD"], SCTE35Out: attrs["SCTE35-OUT"], SCTE35In: attrs["SCTE35-IN"],
-				Cue: attrs["CUE"], Raw: line}
+				Cue: attrs["CUE"], Interstitial: parseInterstitial(attrs), Raw: line}
 			if t, ok := parsePDT(attrs["START-DATE"]); ok {
 				dr.StartDate, dr.HasStart = t, true
 			}
@@ -1108,6 +1131,137 @@ func ParseMedia(raw, baseURL string, importedVars map[string]string) (*MediaPlay
 	return p, nil
 }
 
+func parseEnumList(s string) []string {
+	if strings.TrimSpace(s) == "" {
+		return nil
+	}
+	var out []string
+	for _, tok := range strings.Split(s, ",") {
+		if t := strings.TrimSpace(tok); t != "" {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
+var interstitialAttrKeys = []string{
+	"X-ASSET-URI", "X-ASSET-LIST", "X-RESUME-OFFSET", "X-PLAYOUT-LIMIT", "X-SNAP", "X-RESTRICT",
+	"X-CONTENT-MAY-VARY", "X-TIMELINE-OCCUPIES", "X-TIMELINE-STYLE", "X-SKIP-CONTROL-OFFSET",
+	"X-SKIP-CONTROL-DURATION", "X-SKIP-CONTROL-LABEL-ID",
+}
+
+func parseInterstitial(attrs map[string]string) *Interstitial {
+	hasAny := false
+	for _, k := range interstitialAttrKeys {
+		if _, ok := attrs[k]; ok {
+			hasAny = true
+			break
+		}
+	}
+	if strings.TrimSpace(attrs["CLASS"]) != "com.apple.hls.interstitial" && !hasAny {
+		return nil
+	}
+	in := &Interstitial{}
+	if v, ok := attrs["X-ASSET-URI"]; ok {
+		in.AssetURI = strings.TrimSpace(v)
+	}
+	if v, ok := attrs["X-ASSET-LIST"]; ok {
+		in.AssetList = strings.TrimSpace(v)
+	}
+	parseF := func(v string) (float64, bool) {
+		f, err := strconv.ParseFloat(strings.TrimSpace(v), 64)
+		if err != nil || math.IsNaN(f) || math.IsInf(f, 0) {
+			return 0, false
+		}
+		return f, true
+	}
+	if v, ok := attrs["X-RESUME-OFFSET"]; ok {
+		in.HasResumeOffset = true
+		if f, okf := parseF(v); okf {
+			in.ResumeOffset = f
+		}
+	}
+	if v, ok := attrs["X-PLAYOUT-LIMIT"]; ok {
+		in.HasPlayoutLimit = true
+		if f, okf := parseF(v); okf {
+			in.PlayoutLimit = f
+		}
+	}
+	if v, ok := attrs["X-SNAP"]; ok {
+		in.Snap = parseEnumList(v)
+	}
+	if v, ok := attrs["X-RESTRICT"]; ok {
+		in.Restrict = parseEnumList(v)
+	}
+	if v, ok := attrs["X-CONTENT-MAY-VARY"]; ok {
+		in.ContentMayVary = strings.TrimSpace(v)
+	}
+	if v, ok := attrs["X-TIMELINE-OCCUPIES"]; ok {
+		in.TimelineOccupies = strings.TrimSpace(v)
+	}
+	if v, ok := attrs["X-TIMELINE-STYLE"]; ok {
+		in.TimelineStyle = strings.TrimSpace(v)
+	}
+	if v, ok := attrs["X-SKIP-CONTROL-OFFSET"]; ok {
+		in.HasSkipControlOffset = true
+		if n, err := strconv.Atoi(strings.TrimSpace(v)); err == nil {
+			in.SkipControlOffset = n
+		}
+	}
+	if v, ok := attrs["X-SKIP-CONTROL-DURATION"]; ok {
+		in.HasSkipControlDuration = true
+		if n, err := strconv.Atoi(strings.TrimSpace(v)); err == nil {
+			in.SkipControlDuration = n
+		}
+	}
+	if v, ok := attrs["X-SKIP-CONTROL-LABEL-ID"]; ok {
+		in.SkipControlLabelID = strings.TrimSpace(v)
+	}
+	return in
+}
+
+func mergeInterstitial(dst, add *Interstitial) {
+	if add == nil {
+		return
+	}
+	if dst.AssetURI == "" {
+		dst.AssetURI = add.AssetURI
+	}
+	if dst.AssetList == "" {
+		dst.AssetList = add.AssetList
+	}
+	if !dst.HasResumeOffset && add.HasResumeOffset {
+		dst.ResumeOffset, dst.HasResumeOffset = add.ResumeOffset, true
+	}
+	if !dst.HasPlayoutLimit && add.HasPlayoutLimit {
+		dst.PlayoutLimit, dst.HasPlayoutLimit = add.PlayoutLimit, true
+	}
+	if len(dst.Snap) == 0 && len(add.Snap) > 0 {
+		dst.Snap = append([]string(nil), add.Snap...)
+	}
+	if len(dst.Restrict) == 0 && len(add.Restrict) > 0 {
+		dst.Restrict = append([]string(nil), add.Restrict...)
+	}
+	if dst.ContentMayVary == "" {
+		dst.ContentMayVary = add.ContentMayVary
+	}
+	if dst.TimelineOccupies == "" {
+		dst.TimelineOccupies = add.TimelineOccupies
+	}
+	if dst.TimelineStyle == "" {
+		dst.TimelineStyle = add.TimelineStyle
+	}
+	if !dst.HasSkipControlOffset && add.HasSkipControlOffset {
+		dst.SkipControlOffset, dst.HasSkipControlOffset = add.SkipControlOffset, true
+	}
+	if !dst.HasSkipControlDuration && add.HasSkipControlDuration {
+		dst.SkipControlDuration, dst.HasSkipControlDuration = add.SkipControlDuration, true
+	}
+	if dst.SkipControlLabelID == "" {
+		dst.SkipControlLabelID = add.SkipControlLabelID
+	}
+}
+
 // mergeDateRange folds an EXT-X-DATERANGE augmentation (same ID) into the
 // existing entry. Existing non-empty values win; the validator reports
 // conflicting duplicate attributes separately from the raw playlist.
@@ -1139,6 +1293,20 @@ func mergeDateRange(dst *DateRange, add DateRange) {
 	}
 	if dst.Cue == "" {
 		dst.Cue = add.Cue
+	}
+	if add.Interstitial != nil {
+		if dst.Interstitial == nil {
+			cp := *add.Interstitial
+			if add.Interstitial.Snap != nil {
+				cp.Snap = append([]string(nil), add.Interstitial.Snap...)
+			}
+			if add.Interstitial.Restrict != nil {
+				cp.Restrict = append([]string(nil), add.Interstitial.Restrict...)
+			}
+			dst.Interstitial = &cp
+		} else {
+			mergeInterstitial(dst.Interstitial, add.Interstitial)
+		}
 	}
 	if len(add.ClientAttrs) > 0 {
 		if dst.ClientAttrs == nil {

@@ -159,6 +159,8 @@ var (
 	byteRangeRe    = regexp.MustCompile(`^[0-9]+(@[0-9]+)?$`)
 	mapByteRangeRe = regexp.MustCompile(`^[0-9]+@[0-9]+$`)
 	yesNoRe        = regexp.MustCompile(`^(YES|NO)$`)
+	skipLabelRe    = regexp.MustCompile(`^[A-Za-z_-]+$`)
+	digitsRe       = regexp.MustCompile(`^[0-9]+$`)
 )
 
 func parseFloatStrict(s string) (float64, bool) {
@@ -1389,6 +1391,95 @@ func validateDateRangeLine(c *vcollector, ln plLine, merged map[string]map[strin
 	}
 }
 
+func validateInterstitialAttrs(c *vcollector, id string, attrs map[string]string) {
+	class := strings.TrimSpace(attrs["CLASS"])
+	assetURI, hasURI := attrs["X-ASSET-URI"]
+	assetList, hasList := attrs["X-ASSET-LIST"]
+	if class != "com.apple.hls.interstitial" {
+		hasInterstitialAttr := false
+		for _, k := range interstitialAttrKeys {
+			if _, ok := attrs[k]; ok {
+				hasInterstitialAttr = true
+				break
+			}
+		}
+		if hasInterstitialAttr {
+			c.add("interstitial", fmt.Sprintf("EXT-X-DATERANGE ID %q with interstitial attributes requires CLASS=\"com.apple.hls.interstitial\"", id))
+		}
+		return
+	}
+	if hasURI == hasList {
+		c.add("interstitial", fmt.Sprintf("interstitial EXT-X-DATERANGE ID %q must contain exactly one of X-ASSET-URI or X-ASSET-LIST", id))
+	}
+	if hasURI {
+		u := strings.TrimSpace(assetURI)
+		parsed, err := url.Parse(u)
+		if u == "" || err != nil || !parsed.IsAbs() {
+			c.add("interstitial", fmt.Sprintf("interstitial ID %q X-ASSET-URI %q must be an absolute URI", id, assetURI))
+		}
+	}
+	if hasList && strings.TrimSpace(assetList) == "" {
+		c.add("interstitial", fmt.Sprintf("interstitial ID %q X-ASSET-LIST must not be empty", id))
+	}
+	if v, ok := attrs["X-RESUME-OFFSET"]; ok {
+		if _, ok := parseFloatStrict(v); !ok {
+			c.add("interstitial", fmt.Sprintf("interstitial ID %q X-RESUME-OFFSET %q must be a signed decimal-floating-point", id, v))
+		}
+	}
+	if v, ok := attrs["X-PLAYOUT-LIMIT"]; ok {
+		f, okf := parseFloatStrict(v)
+		if !okf || f < 0 {
+			c.add("interstitial", fmt.Sprintf("interstitial ID %q X-PLAYOUT-LIMIT %q must be a non-negative decimal-floating-point", id, v))
+		}
+	}
+	for _, name := range []string{"X-SNAP", "X-RESTRICT"} {
+		if v, ok := attrs[name]; ok {
+			if len(parseEnumList(v)) == 0 {
+				c.add("interstitial", fmt.Sprintf("interstitial ID %q %s must be a non-empty enumerated-string-list", id, name))
+			}
+		}
+	}
+	if v, ok := attrs["X-CONTENT-MAY-VARY"]; ok && v != "YES" && v != "NO" {
+		c.add("interstitial", fmt.Sprintf("interstitial ID %q X-CONTENT-MAY-VARY %q must be YES or NO", id, v))
+	}
+	if v, ok := attrs["X-TIMELINE-OCCUPIES"]; ok && v != "POINT" && v != "RANGE" {
+		c.add("interstitial", fmt.Sprintf("interstitial ID %q X-TIMELINE-OCCUPIES %q must be POINT or RANGE", id, v))
+	}
+	if v, ok := attrs["X-TIMELINE-STYLE"]; ok && v != "HIGHLIGHT" && v != "PRIMARY" {
+		c.add("interstitial", fmt.Sprintf("interstitial ID %q X-TIMELINE-STYLE %q must be HIGHLIGHT or PRIMARY", id, v))
+	}
+	for _, name := range []string{"X-SKIP-CONTROL-OFFSET", "X-SKIP-CONTROL-DURATION"} {
+		if v, ok := attrs[name]; ok {
+			if !digitsRe.MatchString(strings.TrimSpace(v)) {
+				c.add("interstitial", fmt.Sprintf("interstitial ID %q %s %q must be a non-negative decimal-integer", id, name, v))
+			}
+		}
+	}
+	if v, ok := attrs["X-SKIP-CONTROL-LABEL-ID"]; ok && !skipLabelRe.MatchString(strings.TrimSpace(v)) {
+		c.add("interstitial", fmt.Sprintf("interstitial ID %q X-SKIP-CONTROL-LABEL-ID %q must use [A-Za-z_-]", id, v))
+	}
+}
+
+func validatePreloadAttrs(c *vcollector, id string, attrs map[string]string) {
+	if strings.TrimSpace(attrs["CLASS"]) != "com.apple.hls.preload" {
+		return
+	}
+	for _, req := range []string{"X-URI", "X-TARGET-ID", "X-TARGET-CLASS"} {
+		if strings.TrimSpace(attrs[req]) == "" {
+			c.add("preload", fmt.Sprintf("preload EXT-X-DATERANGE ID %q requires %s", id, req))
+		}
+	}
+	if attrs["DURATION"] == "" && attrs["END-DATE"] == "" {
+		c.add("preload", fmt.Sprintf("preload EXT-X-DATERANGE ID %q must contain DURATION or END-DATE", id))
+	}
+	if _, ok := attrs["CUE"]; ok {
+		c.add("preload", fmt.Sprintf("preload EXT-X-DATERANGE ID %q must not contain CUE", id))
+	}
+	if _, ok := attrs["END-ON-NEXT"]; ok {
+		c.add("preload", fmt.Sprintf("preload EXT-X-DATERANGE ID %q must not contain END-ON-NEXT", id))
+	}
+}
+
 func validateDateRangesMerged(c *vcollector, merged map[string]map[string]string, order []string) {
 	type drRange struct {
 		id        string
@@ -1401,6 +1492,8 @@ func validateDateRangesMerged(c *vcollector, merged map[string]map[string]string
 	byClass := map[string][]drRange{}
 	for _, id := range order {
 		attrs := merged[id]
+		validateInterstitialAttrs(c, id, attrs)
+		validatePreloadAttrs(c, id, attrs)
 		start, hasStart := parsePDT(attrs["START-DATE"])
 		if !hasStart {
 			continue // already reported

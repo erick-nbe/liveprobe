@@ -542,3 +542,35 @@ func TestValidateMediaDefine(t *testing.T) {
 	}
 	checkViolationCodes(t, ValidateMaster(m2), "define-queryparam")
 }
+
+func TestValidateInterstitialAndPreloadRules(t *testing.T) {
+	base := "#EXTM3U\n#EXT-X-VERSION:8\n#EXT-X-TARGETDURATION:4\n#EXT-X-MEDIA-SEQUENCE:1\n" +
+		"#EXT-X-PROGRAM-DATE-TIME:2026-01-01T00:00:00Z\n"
+	raw := base +
+		"#EXT-X-DATERANGE:ID=\"bad-none\",CLASS=\"com.apple.hls.interstitial\",START-DATE=\"2026-01-01T00:00:01Z\",DURATION=5\n" +
+		"#EXT-X-DATERANGE:ID=\"bad-both\",CLASS=\"com.apple.hls.interstitial\",START-DATE=\"2026-01-01T00:00:01Z\",DURATION=5,X-ASSET-URI=\"rel/ad.m3u8\",X-ASSET-LIST=\"list.json\"\n" +
+		"#EXT-X-DATERANGE:ID=\"bad-values\",CLASS=\"com.apple.hls.interstitial\",START-DATE=\"2026-01-01T00:00:01Z\",DURATION=5,X-ASSET-URI=\"https://ads.example/a.m3u8\",X-RESUME-OFFSET=abc,X-PLAYOUT-LIMIT=-1,X-SNAP=\"\",X-RESTRICT=\"\",X-CONTENT-MAY-VARY=MAYBE,X-TIMELINE-OCCUPIES=POINTLESS,X-TIMELINE-STYLE=FLASH,X-SKIP-CONTROL-OFFSET=abc,X-SKIP-CONTROL-DURATION=-2,X-SKIP-CONTROL-LABEL-ID=\"bad id!\"\n" +
+		"#EXT-X-DATERANGE:ID=\"bad-class\",START-DATE=\"2026-01-01T00:00:01Z\",DURATION=5,X-ASSET-URI=\"https://ads.example/a.m3u8\"\n" +
+		"#EXT-X-DATERANGE:ID=\"bad-preload\",CLASS=\"com.apple.hls.preload\",START-DATE=\"2026-01-01T00:00:01Z\",DURATION=5,X-URI=\"\",CUE=\"PRE\",END-ON-NEXT=NO\n" +
+		"#EXTINF:4.0,\nseg.ts\n#EXT-X-ENDLIST\n"
+	vs := ValidateMedia(mustParseMediaRaw(t, raw))
+	checkViolationCodes(t, vs, "interstitial", "preload")
+	// Verify each rule family produced at least one interstitial/preload finding.
+	var intMsg, preMsg string
+	for _, v := range vs {
+		if v.Code == "interstitial" {
+			intMsg = v.Message
+		}
+		if v.Code == "preload" {
+			preMsg = v.Message
+		}
+	}
+	if intMsg == "" || preMsg == "" {
+		t.Errorf("missing messages: interstitial=%q preload=%q vs=%s", intMsg, preMsg, violationSummary(vs))
+	}
+
+	// Preload missing X-TARGET-ID / X-TARGET-CLASS and DURATION/END-DATE.
+	raw2 := base + "#EXT-X-DATERANGE:ID=\"pl\",CLASS=\"com.apple.hls.preload\",START-DATE=\"2026-01-01T00:00:01Z\",X-URI=\"u.json\"\n" +
+		"#EXTINF:4.0,\nseg.ts\n#EXT-X-ENDLIST\n"
+	checkViolationCodes(t, ValidateMedia(mustParseMediaRaw(t, raw2)), "preload")
+}

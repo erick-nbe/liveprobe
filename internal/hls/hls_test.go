@@ -438,3 +438,62 @@ https://default.example/v240.m3u8
 		t.Errorf("media parse unknown=%v segs=%d", pl.UnknownTags, len(pl.Segments))
 	}
 }
+
+func TestParseInterstitialDateRanges(t *testing.T) {
+	raw := "#EXTM3U\n#EXT-X-VERSION:8\n#EXT-X-TARGETDURATION:4\n#EXT-X-MEDIA-SEQUENCE:1\n" +
+		"#EXT-X-PROGRAM-DATE-TIME:2026-01-01T00:00:00.000Z\n" +
+		"#EXT-X-DATERANGE:ID=\"ad1\",CLASS=\"com.apple.hls.interstitial\",START-DATE=\"2026-01-01T00:00:02.000Z\",DURATION=15," +
+		"X-ASSET-URI=\"https://ads.example/ad.m3u8\",X-RESUME-OFFSET=0,X-SNAP=\"OUT,IN\",X-RESTRICT=\"SKIP,JUMP\"," +
+		"X-SKIP-CONTROL-OFFSET=5,X-SKIP-CONTROL-DURATION=10,X-SKIP-CONTROL-LABEL-ID=\"Skip_One\"," +
+		"X-CONTENT-MAY-VARY=NO,X-TIMELINE-OCCUPIES=RANGE,X-TIMELINE-STYLE=HIGHLIGHT\n" +
+		"#EXT-X-DATERANGE:ID=\"ad1\",X-PLAYOUT-LIMIT=30\n" +
+		"#EXT-X-DATERANGE:ID=\"pl1\",CLASS=\"com.apple.hls.preload\",START-DATE=\"2026-01-01T00:00:01.000Z\",DURATION=2," +
+		"X-URI=\"https://ads.example/ad.m3u8\",X-TARGET-ID=\"ad1\",X-TARGET-CLASS=\"com.apple.hls.interstitial\"\n" +
+		"#EXTINF:4.0,\nseg1.ts\n#EXT-X-ENDLIST\n"
+	pl, err := ParseMedia(raw, "https://example.test/live/index.m3u8", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(pl.DateRanges) != 2 {
+		t.Fatalf("date ranges=%d want 2: %+v", len(pl.DateRanges), pl.DateRanges)
+	}
+	ad := pl.DateRanges[0]
+	in := ad.Interstitial
+	if in == nil {
+		t.Fatalf("interstitial missing: %+v", ad)
+	}
+	if in.AssetURI != "https://ads.example/ad.m3u8" || in.AssetList != "" || !in.HasResumeOffset || in.ResumeOffset != 0 ||
+		!in.HasPlayoutLimit || in.PlayoutLimit != 30 ||
+		len(in.Snap) != 2 || in.Snap[0] != "OUT" || in.Snap[1] != "IN" ||
+		len(in.Restrict) != 2 || in.Restrict[0] != "SKIP" || in.Restrict[1] != "JUMP" ||
+		!in.HasSkipControlOffset || in.SkipControlOffset != 5 ||
+		!in.HasSkipControlDuration || in.SkipControlDuration != 10 ||
+		in.SkipControlLabelID != "Skip_One" || in.ContentMayVary != "NO" ||
+		in.TimelineOccupies != "RANGE" || in.TimelineStyle != "HIGHLIGHT" {
+		t.Errorf("interstitial parsed wrong: %+v", in)
+	}
+	if pl.DateRanges[1].Interstitial != nil || pl.DateRanges[1].Class != "com.apple.hls.preload" {
+		t.Errorf("preload daterange parsed wrong: %+v", pl.DateRanges[1])
+	}
+	if vs := ValidateMedia(pl); len(vs) != 0 {
+		t.Errorf("valid interstitial playlist violations: %s", violationSummary(vs))
+	}
+
+	// Asset-list variant and negative resume offset.
+	raw2 := "#EXTM3U\n#EXT-X-VERSION:8\n#EXT-X-TARGETDURATION:4\n#EXT-X-MEDIA-SEQUENCE:1\n" +
+		"#EXT-X-PROGRAM-DATE-TIME:2026-01-01T00:00:00Z\n" +
+		"#EXT-X-DATERANGE:ID=\"ad2\",CLASS=\"com.apple.hls.interstitial\",START-DATE=\"2026-01-01T00:00:01Z\",DURATION=10," +
+		"X-ASSET-LIST=\"list.json\",X-RESUME-OFFSET=-2.5\n#EXTINF:4.0,\nseg.ts\n#EXT-X-ENDLIST\n"
+	pl2, err := ParseMedia(raw2, "https://example.test/live/index.m3u8", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(pl2.DateRanges) != 1 || pl2.DateRanges[0].Interstitial == nil ||
+		pl2.DateRanges[0].Interstitial.AssetList != "list.json" || !pl2.DateRanges[0].Interstitial.HasResumeOffset ||
+		pl2.DateRanges[0].Interstitial.ResumeOffset != -2.5 {
+		t.Errorf("asset-list interstitial=%+v", pl2.DateRanges)
+	}
+	if vs := ValidateMedia(pl2); len(vs) != 0 {
+		t.Errorf("valid asset-list interstitial violations: %s", violationSummary(vs))
+	}
+}
