@@ -460,6 +460,17 @@ func TestContentSteeringResponseAndSelection(t *testing.T) {
 	if got := SelectServiceLocation(resp, []string{"delta"}, "gamma delta"); got != "delta" {
 		t.Errorf("default selected=%q want delta", got)
 	}
+	// HLS extensions: PER-VARIANT-URIS and PER-RENDITION-URIS inside a clone.
+	respHLS, err := ParseContentSteeringResponse([]byte(`{"VERSION":1,"TTL":30,"RELOAD-URI":"steer2.json","PATHWAY-PRIORITY":["C","A"],"PATHWAY-CLONES":[{"BASE-ID":"A","ID":"C","URI-REPLACEMENT":{"HOST":"cdn-c.example","PARAMS":{"token":"new"},"PER-VARIANT-URIS":{"var-720":"https://special.example/v720.m3u8"},"PER-RENDITION-URIS":{"aud-en":"https://special.example/en.m3u8"}}}]}`))
+	if err != nil {
+		t.Fatalf("HLS steering JSON parse: %v", err)
+	}
+	cl := respHLS.PathwayClones[0]
+	if cl.URIReplacement.Host != "cdn-c.example" || cl.URIReplacement.Params["token"] != "new" ||
+		cl.URIReplacement.PerVariantURIs["var-720"] != "https://special.example/v720.m3u8" ||
+		cl.URIReplacement.PerRenditionURIs["aud-en"] != "https://special.example/en.m3u8" {
+		t.Errorf("HLS URI replacement=%+v", cl.URIReplacement)
+	}
 	if _, err := ParseContentSteeringResponse([]byte(`{"VERSION":2}`)); err == nil {
 		t.Errorf("version 2 should fail")
 	}

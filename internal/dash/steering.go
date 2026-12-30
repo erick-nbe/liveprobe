@@ -6,23 +6,32 @@ import (
 	"strings"
 )
 
-// URIReplacement holds the HOST/PARAMS replacement values of a pathway clone.
-// PARAMS is a query parameter map in the DASH-IF Content Steering JSON; string
-// and string-array forms are also accepted for interoperability.
+// URIReplacement holds the URI-REPLACEMENT values of a pathway clone. HOST
+// and PARAMS are defined by the shared Content Steering specification used by
+// DASH-IF and HLS; PER-VARIANT-URIS and PER-RENDITION-URIS are the HLS
+// extensions (Steering Manifest VERSION 1+) keyed by STABLE-VARIANT-ID /
+// STABLE-RENDITION-ID. PARAMS also accepts string and string-array forms for
+// interoperability.
 type URIReplacement struct {
-	Host   string            `json:"HOST"`
-	Params map[string]string `json:"PARAMS,omitempty"`
+	Host             string            `json:"HOST"`
+	Params           map[string]string `json:"PARAMS,omitempty"`
+	PerVariantURIs   map[string]string `json:"PER-VARIANT-URIS,omitempty"`
+	PerRenditionURIs map[string]string `json:"PER-RENDITION-URIS,omitempty"`
 }
 
 func (u *URIReplacement) UnmarshalJSON(data []byte) error {
 	var raw struct {
-		Host   string          `json:"HOST"`
-		Params json.RawMessage `json:"PARAMS"`
+		Host             string            `json:"HOST"`
+		Params           json.RawMessage   `json:"PARAMS"`
+		PerVariantURIs   map[string]string `json:"PER-VARIANT-URIS"`
+		PerRenditionURIs map[string]string `json:"PER-RENDITION-URIS"`
 	}
 	if err := json.Unmarshal(data, &raw); err != nil {
 		return err
 	}
 	u.Host = raw.Host
+	u.PerVariantURIs = raw.PerVariantURIs
+	u.PerRenditionURIs = raw.PerRenditionURIs
 	if len(raw.Params) == 0 || string(raw.Params) == "null" {
 		return nil
 	}
@@ -75,8 +84,8 @@ type PathwayClone struct {
 	URIReplacement URIReplacement `json:"URI-REPLACEMENT"`
 }
 
-// ContentSteeringResponse is the JSON document returned by a DASH-IF Content
-// Steering server (version 1).
+// ContentSteeringResponse is the JSON document returned by a Content Steering
+// server (shared by DASH-IF and HLS, version 1).
 type ContentSteeringResponse struct {
 	Version         int            `json:"VERSION"`
 	TTL             float64        `json:"TTL"`
