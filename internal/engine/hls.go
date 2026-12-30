@@ -45,6 +45,8 @@ type hlsAggregate struct {
 	subtitles         bool
 	independent       bool
 	deltaUpdates      bool
+	interstitials     int
+	preloadDateRanges int
 	skipSegments      int
 	removedDateRanges int
 	renditionReport   bool
@@ -1801,6 +1803,21 @@ func (r *hlsRunner) updateAggregateLocked(pl *hls.MediaPlaylist, live bool, info
 	if len(pl.RemovedDateRanges) > 0 {
 		a.removedDateRanges = len(pl.RemovedDateRanges)
 	}
+	intCount, preloadCount := 0, 0
+	for _, dr := range pl.DateRanges {
+		if dr.Interstitial != nil {
+			intCount++
+		}
+		if strings.EqualFold(strings.TrimSpace(dr.Class), "com.apple.hls.preload") {
+			preloadCount++
+		}
+	}
+	if intCount > 0 {
+		a.interstitials = intCount
+	}
+	if preloadCount > 0 {
+		a.preloadDateRanges = preloadCount
+	}
 	if len(pl.Keys) > 0 {
 		for _, k := range pl.Keys {
 			method := strings.ToUpper(k.Method)
@@ -1945,6 +1962,13 @@ func (e *Engine) applyHLSFeaturesLocked() {
 		} else {
 			e.setFeatureLocked("Content Steering", "yes", a.steeringDetail)
 		}
+	}
+	if a.interstitials > 0 {
+		det := fmt.Sprintf("%d interstitial EXT-X-DATERANGE tag(s)", a.interstitials)
+		if a.preloadDateRanges > 0 {
+			det += fmt.Sprintf(" · %d preload tag(s)", a.preloadDateRanges)
+		}
+		e.setFeatureLocked("Interstitials", "yes", det)
 	}
 	if a.altAudio {
 		e.setFeatureLocked("Alternate audio", "yes", "EXT-X-MEDIA AUDIO renditions")

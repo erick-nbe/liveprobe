@@ -464,6 +464,44 @@ func buildHLSMediaInfo(r *hlsRunner, pl *hls.MediaPlaylist, raw string, meta *ne
 			if dr.SCTE35In != "" {
 				parts = append(parts, "SCTE35-IN="+shortStr(dr.SCTE35In, 24))
 			}
+			if in := dr.Interstitial; in != nil {
+				if in.AssetURI != "" {
+					parts = append(parts, "INTERSTITIAL="+shortStr(in.AssetURI, 40))
+				}
+				if in.AssetList != "" {
+					parts = append(parts, "ASSET-LIST="+shortStr(in.AssetList, 40))
+				}
+				if in.HasResumeOffset {
+					parts = append(parts, fmt.Sprintf("RESUME=%.2fs", in.ResumeOffset))
+				}
+				if in.HasPlayoutLimit {
+					parts = append(parts, fmt.Sprintf("PLAYOUT-LIMIT=%.2fs", in.PlayoutLimit))
+				}
+				if len(in.Snap) > 0 {
+					parts = append(parts, "SNAP="+strings.Join(in.Snap, ","))
+				}
+				if len(in.Restrict) > 0 {
+					parts = append(parts, "RESTRICT="+strings.Join(in.Restrict, ","))
+				}
+				if in.HasSkipControlOffset {
+					parts = append(parts, fmt.Sprintf("SKIP-OFFSET=%d", in.SkipControlOffset))
+				}
+				if in.HasSkipControlDuration {
+					parts = append(parts, fmt.Sprintf("SKIP-DURATION=%d", in.SkipControlDuration))
+				}
+				if in.SkipControlLabelID != "" {
+					parts = append(parts, "SKIP-LABEL="+in.SkipControlLabelID)
+				}
+				if in.ContentMayVary != "" {
+					parts = append(parts, "MAY-VARY="+in.ContentMayVary)
+				}
+				if in.TimelineOccupies != "" {
+					parts = append(parts, "TIMELINE-OCCUPIES="+in.TimelineOccupies)
+				}
+				if in.TimelineStyle != "" {
+					parts = append(parts, "TIMELINE-STYLE="+in.TimelineStyle)
+				}
+			}
 			if len(dr.ClientAttrs) > 0 {
 				var ck []string
 				for k := range dr.ClientAttrs {
@@ -474,7 +512,7 @@ func buildHLSMediaInfo(r *hlsRunner, pl *hls.MediaPlaylist, raw string, meta *ne
 					parts = append(parts, k+"="+shortStr(dr.ClientAttrs[k], 20))
 				}
 			}
-			drRows = append(drRows, kv(key, shortStr(strings.Join(parts, " · "), 140)))
+			drRows = append(drRows, kv(key, shortStr(strings.Join(parts, " · "), 320)))
 		}
 		info.Sections = append(info.Sections, model.ManifestSection{Title: "Date ranges", Rows: drRows})
 	}
@@ -492,6 +530,15 @@ func buildHLSMediaInfo(r *hlsRunner, pl *hls.MediaPlaylist, raw string, meta *ne
 	)
 	if len(pl.DateRanges) > 0 {
 		info.Features = append(info.Features, model.Feature{Name: "Date ranges", Status: "yes", Detail: fmt.Sprintf("%d entries", len(pl.DateRanges))})
+		interstitialCount := 0
+		for _, dr := range pl.DateRanges {
+			if dr.Interstitial != nil {
+				interstitialCount++
+			}
+		}
+		if interstitialCount > 0 {
+			info.Features = append(info.Features, model.Feature{Name: "Interstitials", Status: "yes", Detail: fmt.Sprintf("%d tag(s)", interstitialCount)})
+		}
 	}
 	if pl.Map != nil {
 		info.Features = append(info.Features, model.Feature{Name: "Container", Status: "info", Detail: "fMP4/CMAF (EXT-X-MAP)"})
