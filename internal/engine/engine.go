@@ -1099,7 +1099,7 @@ func normalizeCodec(s string) string { return strings.ToLower(strings.TrimSpace(
 
 func (e *Engine) checkDeclaredLocked(vs *variantState, res *model.SegmentResult) {
 	s := &vs.snap
-	var vt, at *model.Track
+	var vt, at, it *model.Track
 	for i := range res.Tracks {
 		tr := &res.Tracks[i]
 		if tr.Kind == "video" && vt == nil {
@@ -1108,13 +1108,28 @@ func (e *Engine) checkDeclaredLocked(vs *variantState, res *model.SegmentResult)
 		if tr.Kind == "audio" && at == nil {
 			at = tr
 		}
+		if tr.Kind == "image" && it == nil {
+			it = tr
+		}
 	}
 	decl := strings.TrimSpace(s.Declared.Codecs)
-	if vt != nil && vt.Kind == "image" {
-		if s.Declared.Width > 0 && s.Declared.Height > 0 && vt.Width > 0 && vt.Height > 0 {
-			if vt.Width != s.Declared.Width || vt.Height != s.Declared.Height {
+	if it != nil {
+		if s.Declared.Width > 0 && s.Declared.Height > 0 && it.Width > 0 && it.Height > 0 {
+			expW, expH := s.Declared.Width, s.Declared.Height
+			// HLS Image Media Playlist v0.4: with EXT-X-TILES the declared
+			// RESOLUTION is the size of one tile, not the whole sprite grid.
+			if s.Protocol == "hls" && s.Declared.ThumbnailTile != "" {
+				if cols, rows, ok := parseTileLayout(s.Declared.ThumbnailTile); ok && cols > 1 && rows > 1 {
+					expW, expH = expW*cols, expH*rows
+				}
+			}
+			if it.Width != expW || it.Height != expH {
+				label := ""
+				if s.Declared.ThumbnailTile != "" {
+					label = " tile grid " + s.Declared.ThumbnailTile
+				}
 				e.addIssueLocked(model.SevWarn, "resolution-mismatch", vs.snap.ID, "latest",
-					fmt.Sprintf("%s: image manifest declares %dx%d but decoded header is %dx%d", s.Name, s.Declared.Width, s.Declared.Height, vt.Width, vt.Height))
+					fmt.Sprintf("%s: image manifest declares %dx%d%s but decoded header is %dx%d", s.Name, s.Declared.Width, s.Declared.Height, label, it.Width, it.Height))
 			}
 		}
 	} else if decl != "" && vt != nil && vt.Codec != "" && s.Declared.Codecs != "" {

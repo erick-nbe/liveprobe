@@ -37,6 +37,7 @@ type hlsAggregate struct {
 	drm             bool
 	sampleAES       bool
 	iframe          bool
+	images          bool
 	altAudio        bool
 	subtitles       bool
 	independent     bool
@@ -191,6 +192,10 @@ func hlsIFrameIdentity(iv hls.IFrameVariant) string {
 	return fmt.Sprintf("iframe|%d|%dx%d|%s|%s", iv.Bandwidth, iv.Width, iv.Height, strings.ToLower(iv.Codecs), iv.Video)
 }
 
+func hlsImageIdentity(iv hls.ImageVariant) string {
+	return fmt.Sprintf("image|%d|%dx%d|%s|%s|%s", iv.Bandwidth, iv.Width, iv.Height, strings.ToLower(iv.Codecs), iv.Video, iv.URI)
+}
+
 // registerHLSMasterVariants creates variants/runners for every new playlist
 // referenced by a master playlist: regular variants, alternate renditions and
 // EXT-X-I-FRAME-STREAM-INF trick-play playlists. Existing runners are matched
@@ -320,6 +325,22 @@ func (e *Engine) registerHLSMasterVariants(m *hls.Master) int {
 			Mime: "application/vnd.apple.mpegurl", Group: iv.Video, Role: "I-frame playlist",
 		}
 		upsert(hlsIFrameIdentity(iv), iv.URI, "iframe", name, decl)
+	}
+	for _, iv := range m.ImageVariants {
+		if iv.URI == "" {
+			continue
+		}
+		name := "image"
+		if iv.Width > 0 && iv.Height > 0 {
+			name = fmt.Sprintf("image %dx%d", iv.Width, iv.Height)
+		} else if iv.Bandwidth > 0 {
+			name = fmt.Sprintf("image %.2f Mbps", float64(iv.Bandwidth)/1e6)
+		}
+		decl := model.VariantSpec{
+			Bandwidth: iv.Bandwidth, AvgBandwidth: iv.AvgBandwidth, Width: iv.Width, Height: iv.Height,
+			Codecs: iv.Codecs, Mime: "application/vnd.apple.mpegurl", Group: iv.Video, Role: "Image playlist",
+		}
+		upsert(hlsImageIdentity(iv), iv.URI, "image", name, decl)
 	}
 	return added
 }
@@ -1239,6 +1260,20 @@ func (r *hlsRunner) scheduleSegment(ctx context.Context, pl *hls.MediaPlaylist, 
 	if r.kind == "subtitle" {
 		t.previewText = true
 	}
+	if r.kind == "image" || pl.ImagesOnly || seg.Tiles != nil {
+		t.preview = true
+	}
+	if seg.Tiles != nil {
+		if seg.Tiles.Cols > 0 && seg.Tiles.Rows > 0 {
+			t.tile = fmt.Sprintf("%dx%d", seg.Tiles.Cols, seg.Tiles.Rows)
+			e.mu.Lock()
+			if vs := e.variants[r.vid]; vs != nil && vs.snap.Declared.ThumbnailTile == "" {
+				vs.snap.Declared.ThumbnailTile = t.tile
+				e.version++
+			}
+			e.mu.Unlock()
+		}
+	}
 	t.hint = hintForContainer(seg.URI)
 	if seg.Gap {
 		// EXT-X-GAP: do not fetch; record an issue only.
@@ -1520,6 +1555,9 @@ func (r *hlsRunner) updateAggregateLocked(pl *hls.MediaPlaylist, live bool, info
 	a := &e.hls
 	a.liveSet = true
 	a.live = live
+	if r.kind == "image" || pl.ImagesOnly || len(pl.Segments) > 0 && pl.Segments[0].Tiles != nil {
+		a.images = true
+	}
 	if a.unknownTags == nil {
 		a.unknownTags = map[string]bool{}
 	}
@@ -1697,6 +1735,9 @@ func (e *Engine) applyHLSFeaturesLocked() {
 		e.setFeatureLocked("I-frame playlists", "yes", "")
 	} else {
 		e.setFeatureLocked("I-frame playlists", "no", "")
+	}
+	if a.images {
+		e.setFeatureLocked("Images / Thumbnails", "yes", "HLS image playlist (EXT-X-IMAGE-STREAM-INF / EXT-X-IMAGES-ONLY / EXT-X-TILES)")
 	}
 	if a.altAudio {
 		e.setFeatureLocked("Alternate audio", "yes", "EXT-X-MEDIA AUDIO renditions")

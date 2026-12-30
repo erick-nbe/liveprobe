@@ -152,6 +152,18 @@ func buildHLSMasterInfo(m *hls.Master, meta *netx.Meta, base, raw string) *model
 	if len(m.IFrameVariants) > 0 {
 		info.Features = append(info.Features, model.Feature{Name: "I-frame playlists", Status: "yes", Detail: fmt.Sprintf("%d", len(m.IFrameVariants))})
 	}
+	if len(m.ImageVariants) > 0 {
+		var iRows []model.KV
+		for i, iv := range m.ImageVariants {
+			val := fmt.Sprintf("BW %.2f Mbps %s CODECS=%s", float64(iv.Bandwidth)/1e6, iv.Resolution, iv.Codecs)
+			if iv.URI != "" {
+				val += " → " + shortStr(iv.URI, 70)
+			}
+			iRows = append(iRows, kv(fmt.Sprintf("image #%d", i+1), val))
+		}
+		info.Sections = append(info.Sections, model.ManifestSection{Title: "Image playlists", Rows: iRows})
+		info.Features = append(info.Features, model.Feature{Name: "Images / Thumbnails", Status: "yes", Detail: fmt.Sprintf("%d EXT-X-IMAGE-STREAM-INF", len(m.ImageVariants))})
+	}
 	hasAudio, hasSubs, hasCC := false, false, false
 	for _, md := range m.Media {
 		switch md.Type {
@@ -229,6 +241,7 @@ func buildHLSMediaInfo(r *hlsRunner, pl *hls.MediaPlaylist, raw string, meta *ne
 		kv("Endlist", yesNo(pl.EndList)),
 		kv("Independent segments", yesNo(pl.IndependentSegments || r.e.hls.independent)),
 		kv("I-frames only", yesNo(pl.IFramesOnly)),
+		kv("Images only", yesNo(pl.ImagesOnly)),
 		kv("Segments", fmt.Sprintf("%d (%d parts, %d independent parts)", len(pl.Segments), partsInList, independentParts)),
 		kv("Trailing parts", fmt.Sprintf("%d", len(pl.TrailingParts))),
 		kv("Prefetch items", fmt.Sprintf("%d", len(pl.Prefetch))),
@@ -241,6 +254,22 @@ func buildHLSMediaInfo(r *hlsRunner, pl *hls.MediaPlaylist, raw string, meta *ne
 	}
 	if pl.SkipSegments > 0 {
 		rows = append(rows, kv("Skipped segments", fmt.Sprintf("%d (delta update)", pl.SkipSegments)))
+	}
+	tiled := 0
+	var firstTiles *hls.Tiles
+	for i := range pl.Segments {
+		if pl.Segments[i].Tiles != nil {
+			tiled++
+			if firstTiles == nil {
+				firstTiles = pl.Segments[i].Tiles
+			}
+		}
+	}
+	if tiled > 0 {
+		rows = append(rows, kv("Tiled image sprites", fmt.Sprintf("%d segment(s)", tiled)))
+		if firstTiles != nil {
+			rows = append(rows, kv("First EXT-X-TILES", fmt.Sprintf("LAYOUT=%s tile=%dx%d DURATION=%.3fs", firstTiles.Layout, firstTiles.Width, firstTiles.Height, firstTiles.Duration)))
+		}
 	}
 	if pl.TwitchLiveSequence > 0 || pl.TwitchElapsedSecs > 0 || pl.TwitchTotalSecs > 0 {
 		rows = append(rows,
