@@ -579,18 +579,33 @@ func isMasterPlaylistTag(tag string) bool {
 	return false
 }
 
+func validateAverageBandwidth(c *vcollector, code, tag string, attrs map[string]string, bandwidthOK bool, bandwidth int64) {
+	v, ok := attrs["AVERAGE-BANDWIDTH"]
+	if !ok {
+		return
+	}
+	n, okNum := parseIntStrict(v)
+	if !okNum || n <= 0 {
+		c.add(code, fmt.Sprintf("%s AVERAGE-BANDWIDTH %q must be a positive decimal-integer", tag, v))
+		return
+	}
+	if bandwidthOK && n > bandwidth {
+		c.add(code, fmt.Sprintf("%s AVERAGE-BANDWIDTH %d must not exceed BANDWIDTH %d", tag, n, bandwidth))
+	}
+}
+
 func validateStreamInfAttrs(c *vcollector, ln plLine, reqs map[int]map[string]bool) {
 	attrs := ln.attrs
+	bwOK := false
+	var bw int64
 	if v, ok := attrs["BANDWIDTH"]; !ok {
 		c.add("stream-bandwidth", "EXT-X-STREAM-INF requires BANDWIDTH")
 	} else if n, ok := parseIntStrict(v); !ok || n <= 0 {
 		c.add("stream-bandwidth", fmt.Sprintf("EXT-X-STREAM-INF BANDWIDTH %q must be a positive decimal-integer", v))
+	} else {
+		bw, bwOK = n, true
 	}
-	if v, ok := attrs["AVERAGE-BANDWIDTH"]; ok {
-		if n, ok := parseIntStrict(v); !ok || n <= 0 {
-			c.add("stream-bandwidth", fmt.Sprintf("EXT-X-STREAM-INF AVERAGE-BANDWIDTH %q must be a positive decimal-integer", v))
-		}
-	}
+	validateAverageBandwidth(c, "stream-bandwidth", "EXT-X-STREAM-INF", attrs, bwOK, bw)
 	validateResolutionAttr(c, "stream-resolution", "EXT-X-STREAM-INF", attrs)
 	validatePositiveFloatAttr(c, "stream-framerate", "EXT-X-STREAM-INF", attrs, "FRAME-RATE")
 	validatePositiveFloatAttr(c, "stream-score", "EXT-X-STREAM-INF", attrs, "SCORE")
@@ -608,11 +623,16 @@ func validateStreamInfAttrs(c *vcollector, ln plLine, reqs map[int]map[string]bo
 
 func validateIFrameAttrs(c *vcollector, ln plLine, reqs map[int]map[string]bool) {
 	attrs := ln.attrs
+	bwOK := false
+	var bw int64
 	if v, ok := attrs["BANDWIDTH"]; !ok {
 		c.add("iframe-attr", "EXT-X-I-FRAME-STREAM-INF requires BANDWIDTH")
 	} else if n, ok := parseIntStrict(v); !ok || n <= 0 {
 		c.add("iframe-attr", fmt.Sprintf("EXT-X-I-FRAME-STREAM-INF BANDWIDTH %q must be a positive decimal-integer", v))
+	} else {
+		bw, bwOK = n, true
 	}
+	validateAverageBandwidth(c, "iframe-attr", "EXT-X-I-FRAME-STREAM-INF", attrs, bwOK, bw)
 	if strings.TrimSpace(attrs["URI"]) == "" {
 		c.add("iframe-attr", "EXT-X-I-FRAME-STREAM-INF requires URI")
 	}
@@ -634,11 +654,16 @@ func validateIFrameAttrs(c *vcollector, ln plLine, reqs map[int]map[string]bool)
 
 func validateImageStreamAttrs(c *vcollector, ln plLine) {
 	attrs := ln.attrs
+	bwOK := false
+	var bw int64
 	if v, ok := attrs["BANDWIDTH"]; !ok {
 		c.add("image-stream", "EXT-X-IMAGE-STREAM-INF requires BANDWIDTH")
 	} else if n, ok := parseIntStrict(v); !ok || n <= 0 {
 		c.add("image-stream", fmt.Sprintf("EXT-X-IMAGE-STREAM-INF BANDWIDTH %q must be a positive decimal-integer", v))
+	} else {
+		bw, bwOK = n, true
 	}
+	validateAverageBandwidth(c, "image-stream", "EXT-X-IMAGE-STREAM-INF", attrs, bwOK, bw)
 	if strings.TrimSpace(attrs["URI"]) == "" {
 		c.add("image-stream", "EXT-X-IMAGE-STREAM-INF requires URI")
 	}
@@ -914,6 +939,7 @@ func ValidateMedia(p *MediaPlaylist) []Violation {
 	firstDiscIdx := -1
 	pendingExtinf := false
 	partRangeSeen := false
+	hintTypes := map[string]int{}
 	for idx, ln := range lines {
 		if ln.tag == "URI" {
 			if strings.Contains(ln.raw, "{$") || strings.Contains(ln.raw, "${") {
@@ -1057,6 +1083,12 @@ func ValidateMedia(p *MediaPlaylist) []Violation {
 			}
 		case "#EXT-X-PRELOAD-HINT":
 			validateHintAttrs(c, ln)
+			if typ := strings.TrimSpace(ln.attrs["TYPE"]); typ != "" {
+				hintTypes[typ]++
+				if hintTypes[typ] > 1 {
+					c.add("hint-attr", fmt.Sprintf("EXT-X-PRELOAD-HINT TYPE %s must appear at most once per playlist", typ))
+				}
+			}
 		case "#EXT-X-RENDITION-REPORT":
 			validateReportAttrs(c, ln)
 		case "#EXT-X-SKIP":

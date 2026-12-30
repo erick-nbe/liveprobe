@@ -574,3 +574,30 @@ func TestValidateInterstitialAndPreloadRules(t *testing.T) {
 		"#EXTINF:4.0,\nseg.ts\n#EXT-X-ENDLIST\n"
 	checkViolationCodes(t, ValidateMedia(mustParseMediaRaw(t, raw2)), "preload")
 }
+
+func TestValidateMediaPreloadHintDuplicates(t *testing.T) {
+	raw := `#EXTM3U
+#EXT-X-VERSION:9
+#EXT-X-TARGETDURATION:4
+#EXT-X-PART-INF:PART-TARGET=0.5
+#EXT-X-SERVER-CONTROL:CAN-BLOCK-RELOAD=NO,HOLD-BACK=12,PART-HOLD-BACK=1.0
+#EXT-X-PRELOAD-HINT:TYPE=PART,URI="a.m4s"
+#EXT-X-PRELOAD-HINT:TYPE=PART,URI="b.m4s"
+#EXT-X-PRELOAD-HINT:TYPE=MAP,URI="i1.mp4"
+#EXT-X-PRELOAD-HINT:TYPE=MAP,URI="i2.mp4"
+`
+	vs := ValidateMedia(mustParseMediaRaw(t, raw))
+	checkViolationCodes(t, vs, "hint-attr")
+}
+
+func TestValidateMasterAverageBandwidth(t *testing.T) {
+	raw := `#EXTM3U
+#EXT-X-STREAM-INF:BANDWIDTH=1000,AVERAGE-BANDWIDTH=2000
+v.m3u8
+#EXT-X-I-FRAME-STREAM-INF:BANDWIDTH=500,AVERAGE-BANDWIDTH=600,URI="i.m3u8"
+#EXT-X-IMAGE-STREAM-INF:BANDWIDTH=100,AVERAGE-BANDWIDTH=abc,RESOLUTION=64x36,URI="img.m3u8"
+#EXT-X-IMAGE-STREAM-INF:BANDWIDTH=100,AVERAGE-BANDWIDTH=120,RESOLUTION=64x36,URI="img2.m3u8"
+`
+	vs := ValidateMaster(mustParseMasterRaw(t, raw))
+	checkViolationCodes(t, vs, "stream-bandwidth", "iframe-attr", "image-stream")
+}

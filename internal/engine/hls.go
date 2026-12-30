@@ -1502,61 +1502,91 @@ func (r *hlsRunner) handlePlaylist(ctx context.Context, pl *hls.MediaPlaylist, r
 			e.schedule(t)
 		}
 	}
-	// LL-HLS preload hints.
+	// LL-HLS preload hints. A server must not include more than one hint
+	// with the same TYPE in a playlist; only the first of each type is used.
 	if e.cfg.PrefetchHints && !e.cfg.NoPrefetch && len(pl.PreloadHints) > 0 {
-		for hi, hint := range pl.PreloadHints {
-			if !strings.EqualFold(hint.Type, "PART") || hint.URI == "" {
+		seenType := map[string]bool{}
+		lastFull := pl.MediaSequence + int64(pl.SkipSegments) + int64(len(pl.Segments)) - 1
+		for _, hint := range pl.PreloadHints {
+			if hint.URI == "" {
 				continue
 			}
+			typ := strings.ToUpper(strings.TrimSpace(hint.Type))
+			if seenType[typ] {
+				continue
+			}
+			seenType[typ] = true
 			rh := ""
 			if hint.HasRangeLen {
 				rh = fmt.Sprintf("bytes=%d-%d", hint.RangeStart, hint.RangeStart+hint.RangeLength-1)
 			} else if hint.HasRangeStart && hint.RangeStart > 0 {
 				rh = fmt.Sprintf("bytes=%d-", hint.RangeStart)
 			}
-			t := newTask(model.KindPart, r.vid, r.name, 0, 0, 0, hint.URI)
-			t.rangeHdr = rh
-			if e.alreadyScheduled(t) || r.ignored[hint.URI+"|"+rh] {
-				continue
-			}
-			lastFull := pl.MediaSequence + int64(pl.SkipSegments) + int64(len(pl.Segments)) - 1
-			seq := lastFull + 1
-			partIdx := 0
-			pdt := pl.LastPDTEnd
-			if len(pl.TrailingParts) > 0 {
-				tl := pl.TrailingParts[len(pl.TrailingParts)-1]
-				seq = tl.Sequence
-				partIdx = tl.PartIndex + 1
-				pdt = tl.ProgramDateTime
-				if pdt.IsZero() {
-					pdt = derivePartPDT(pl, tl)
+			switch typ {
+			case "PART":
+				t := newTask(model.KindPart, r.vid, r.name, 0, 0, 0, hint.URI)
+				t.rangeHdr = rh
+				if e.alreadyScheduled(t) || r.ignored[hint.URI+"|"+rh] {
+					continue
 				}
-				if !pdt.IsZero() {
-					pdt = pdt.Add(time.Duration(tl.Duration * float64(time.Second)))
+				seq := lastFull + 1
+				partIdx := 0
+				pdt := pl.LastPDTEnd
+				if len(pl.TrailingParts) > 0 {
+					tl := pl.TrailingParts[len(pl.TrailingParts)-1]
+					seq = tl.Sequence
+					partIdx = tl.PartIndex + 1
+					pdt = tl.ProgramDateTime
+					if pdt.IsZero() {
+						pdt = derivePartPDT(pl, tl)
+					}
+					if !pdt.IsZero() {
+						pdt = pdt.Add(time.Duration(tl.Duration * float64(time.Second)))
+					}
 				}
-			}
-			// Some packagers encode the part index in the URL (.../MSN.PART.m4s).
-			if idx, ok := partIndexFromURL(hint.URI); ok {
-				if len(pl.TrailingParts) == 0 || idx >= partIdx {
-					partIdx = idx
+				// Some packagers encode the part index in the URL (.../MSN.PART.m4s).
+				if idx, ok := partIndexFromURL(hint.URI); ok {
+					if len(pl.TrailingParts) == 0 || idx >= partIdx {
+						partIdx = idx
+					}
 				}
+				t.seq = seq
+				t.partIndex = partIdx
+				t.order = float64(seq) + float64(partIdx+1)/1000.0
+				t.isHint = true
+				t.declaredDur = pl.PartTarget
+				t.live = live
+				t.holdBack = holdPart
+				t.pdt = pdt
+				t.enc = r.resolveEnc(ctx, mapKeyAt(pl.Map), seq)
+				t.headerEnc = encMethodName(t.enc)
+				// Preload hints apply to the segment's map.
+				t.init = r.ensureInit(ctx, pl.Map, seq)
+				t.hint = "ll-hls-preload"
+				t.id = fmt.Sprintf("%s:hint:%s", r.vid, hashShort(hint.URI+rh))
+				e.schedule(t)
+			case "MAP":
+				// A MAP preload hint announces a future EXT-X-MAP resource;
+				// fetch and analyze it as a prefetch without replacing the
+				// current initialization section.
+				if pl.Map != nil && hint.URI == pl.Map.URI && rh == rangeStr(pl.Map.ByteRange) {
+					continue
+				}
+				seq := lastFull + 1
+				t := newTask(model.KindPrefetch, r.vid, r.name, seq, 0, float64(seq)+0.0005, hint.URI)
+				t.rangeHdr = rh
+				if e.alreadyScheduled(t) || r.ignored[hint.URI+"|"+rh] {
+					continue
+				}
+				t.isHint = true
+				t.live = live
+				t.pdt = pl.LastPDTEnd
+				t.enc = r.resolveEnc(ctx, mapKeyAt(pl.Map), seq)
+				t.headerEnc = encMethodName(t.enc)
+				t.hint = "mp4-map-preload"
+				t.id = fmt.Sprintf("%s:map-hint:%s", r.vid, hashShort(hint.URI+rh))
+				e.schedule(t)
 			}
-			t.seq = seq
-			t.partIndex = partIdx
-			t.order = float64(seq) + float64(partIdx+1)/1000.0
-			t.isHint = true
-			t.declaredDur = pl.PartTarget
-			t.live = live
-			t.holdBack = holdPart
-			t.pdt = pdt
-			t.enc = r.resolveEnc(ctx, mapKeyAt(pl.Map), seq)
-			t.headerEnc = encMethodName(t.enc)
-			// Preload hints apply to the segment's map.
-			t.init = r.ensureInit(ctx, pl.Map, seq)
-			t.hint = "ll-hls-preload"
-			t.id = fmt.Sprintf("%s:hint:%s", r.vid, hashShort(hint.URI+rh))
-			_ = hi
-			e.schedule(t)
 		}
 	}
 }
