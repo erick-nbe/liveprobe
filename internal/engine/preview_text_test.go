@@ -55,7 +55,7 @@ func TestDASHEngineSubtitlePreview(t *testing.T) {
 		case "/manifest.mpd":
 			w.Header().Set("Content-Type", "application/dash+xml")
 			fmt.Fprint(w, `<?xml version="1.0"?>
-<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" type="static" mediaPresentationDuration="PT4S">
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" type="static" mediaPresentationDuration="PT4S" minBufferTime="PT2S">
   <Period id="p0" start="PT0S" duration="PT4S">
     <AdaptationSet contentType="text" mimeType="text/vtt" lang="en" codecs="wvtt">
       <Representation id="subs" bandwidth="256"><BaseURL>captions.vtt</BaseURL></Representation>

@@ -1739,6 +1739,7 @@ func (e *Engine) applyDASHHeadLocked(doc *dash.MPD) {
 	if doc == nil {
 		return
 	}
+	e.setDashViolationsLocked(doc)
 	ll := false
 	atoMax := 0.0
 	anyIncomplete := false
@@ -1965,7 +1966,65 @@ func (e *Engine) applyDASHHeadLocked(doc *dash.MPD) {
 	} else {
 		e.setFeatureLocked("Resync", "no", "")
 	}
+	e.setDASHValidationFeatureLocked()
 	e.updateHealthLocked()
+}
+
+// setDashViolationsLocked replaces all dash-spec-* issues with the latest
+// structural validation of doc.
+func (e *Engine) setDashViolationsLocked(doc *dash.MPD) {
+	issues := make([]model.Issue, 0, len(e.issues))
+	keys := make([]string, 0, len(e.issueKeys))
+	for i, is := range e.issues {
+		if strings.HasPrefix(is.Code, "dash-spec-") {
+			continue
+		}
+		issues = append(issues, is)
+		keys = append(keys, e.issueKeys[i])
+	}
+	e.issues = issues
+	e.issueKeys = keys
+	e.issueIdx = make(map[string]int, len(keys))
+	for i, k := range keys {
+		e.issueIdx[k] = i
+	}
+	if doc == nil {
+		return
+	}
+	for _, v := range dash.Validate(doc) {
+		sev := model.SevWarn
+		if v.Severity == "info" {
+			sev = model.SevInfo
+		}
+		e.addIssueLocked(sev, "dash-spec-"+v.Code, "", v.Code, "MPD: "+v.Message)
+	}
+}
+
+func (e *Engine) dashSpecIssueCountsLocked() (warns, infos int) {
+	for _, is := range e.issues {
+		if !strings.HasPrefix(is.Code, "dash-spec-") {
+			continue
+		}
+		switch is.Severity {
+		case model.SevWarn, model.SevError:
+			warns++
+		case model.SevInfo:
+			infos++
+		}
+	}
+	return
+}
+
+func (e *Engine) setDASHValidationFeatureLocked() {
+	warns, infos := e.dashSpecIssueCountsLocked()
+	switch {
+	case warns > 0:
+		e.setFeatureLocked("MPD validation", "warn", fmt.Sprintf("%d ISO 23009-1/DASH-IF structural violation(s)", warns))
+	case infos > 0:
+		e.setFeatureLocked("MPD validation", "info", fmt.Sprintf("%d ISO 23009-1/DASH-IF note(s)", infos))
+	default:
+		e.setFeatureLocked("MPD validation", "yes", "ISO 23009-1/DASH-IF structure verified")
+	}
 }
 
 func dsSyncKnown(e *Engine) bool {

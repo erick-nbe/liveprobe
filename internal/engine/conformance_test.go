@@ -118,16 +118,20 @@ func TestConformanceDASHAndPending(t *testing.T) {
 	if rep.Failed != 0 || rep.Warnings != 0 {
 		t.Fatalf("valid DASH conformance: %s checks=%+v", rep.Summary, rep.Checks)
 	}
-	for _, id := range []string{"dash.mpd", "dash.segment-addressing", "dash.dynamic-refresh", "dash.utc-timing", "dash.availability", "dash.multi-period", "dash.steering", "dash.mpd-patch", "dash.thumbnails", "delivery.tasks", "abr.ladder"} {
+	for _, id := range []string{"dash.mpd", "dash.mpd-structure", "dash.segment-addressing", "dash.dynamic-refresh", "dash.utc-timing", "dash.availability", "dash.multi-period", "dash.steering", "dash.mpd-patch", "dash.thumbnails", "delivery.tasks", "abr.ladder"} {
 		c := confFind(rep, id)
 		if c == nil || (c.Status != "pass" && c.Status != "info") {
 			t.Errorf("DASH check %s=%+v", id, c)
 		}
 	}
-	// Missing UTCTiming becomes informational; steering failure warns.
+	// Missing UTCTiming becomes informational; steering failure warns; MPD structural issue warns.
 	s.Features[2] = model.Feature{Name: "UTCTiming", Status: "no", Detail: "using local clock"}
 	s.Features[4] = model.Feature{Name: "Content Steering", Status: "warn", Detail: "steering fetch failed: HTTP 500"}
+	s.Issues = append(s.Issues, model.Issue{Severity: model.SevWarn, Code: "dash-spec-mpd-duration", Message: "MPD requires mediaPresentationDuration"})
 	rep = analyzeConformance(s)
+	if c := confFind(rep, "dash.mpd-structure"); c == nil || c.Status != "warn" || !strings.Contains(c.Detail, "dash-spec-mpd-duration") {
+		t.Errorf("mpd structure=%+v", c)
+	}
 	if c := confFind(rep, "dash.utc-timing"); c == nil || c.Status != "info" {
 		t.Errorf("missing UTCTiming=%+v", c)
 	}

@@ -333,7 +333,7 @@ func TestDASHEngineXLinkEventStreamResync(t *testing.T) {
 		case "/manifest.mpd":
 			w.Header().Set("Content-Type", "application/dash+xml")
 			fmt.Fprint(w, `<?xml version="1.0"?>
-<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" xmlns:xlink="http://www.w3.org/1999/xlink" type="static" mediaPresentationDuration="PT2S">
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" xmlns:xlink="http://www.w3.org/1999/xlink" type="static" mediaPresentationDuration="PT2S" minBufferTime="PT2S">
   <EventStream schemeIdUri="urn:example:events" timescale="1000"><Event presentationTime="500" messageData="hello"/></EventStream>
   <Period id="slot" start="PT0S" xlink:href="remote_period.xml" xlink:actuate="onLoad"/>
 </MPD>`)
@@ -663,7 +663,7 @@ func TestDASHEngineXLinkElements(t *testing.T) {
 		case "/live/manifest.mpd":
 			w.Header().Set("Content-Type", "application/dash+xml")
 			fmt.Fprint(w, `<?xml version="1.0"?>
-<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" xmlns:xlink="http://www.w3.org/1999/xlink" type="static" mediaPresentationDuration="PT2S">
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" xmlns:xlink="http://www.w3.org/1999/xlink" type="static" mediaPresentationDuration="PT2S" minBufferTime="PT2S">
   <EventStream schemeIdUri="urn:ext:events" timescale="1000" xlink:href="events.xml" xlink:actuate="onLoad"/>
   <Period id="p0" start="PT0S" duration="PT2S">
     <AdaptationSet id="as1" contentType="video" mimeType="video/mp2t" xlink:href="as.xml" xlink:actuate="onLoad"/>
@@ -756,7 +756,7 @@ func TestStaticSingleSegmentWebVTTBOM(t *testing.T) {
 		case "/manifest.mpd":
 			w.Header().Set("Content-Type", "application/dash+xml")
 			fmt.Fprint(w, `<?xml version="1.0"?>
-<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" type="static" mediaPresentationDuration="PT10S">
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" type="static" mediaPresentationDuration="PT10S" minBufferTime="PT2S">
   <Period id="p0" start="PT0S" duration="PT10S">
     <AdaptationSet mimeType="text/vtt" lang="en">
       <Representation id="caption_en" bandwidth="256"><BaseURL>en.vtt</BaseURL></Representation>
@@ -813,7 +813,7 @@ func TestStaticDASHThumbnails(t *testing.T) {
 		case "/manifest.mpd":
 			w.Header().Set("Content-Type", "application/dash+xml")
 			fmt.Fprint(w, `<?xml version="1.0"?>
-<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" type="static" mediaPresentationDuration="PT4S">
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" type="static" mediaPresentationDuration="PT4S" minBufferTime="PT2S">
   <Period id="p0" start="PT0S" duration="PT4S">
     <AdaptationSet contentType="image" mimeType="image/jpeg">
       <SegmentTemplate timescale="1000" duration="2000" startNumber="1" media="$RepresentationID$/tile_$Number$.jpg"/>
@@ -908,7 +908,7 @@ func TestDASHEngineContentSteeringSelection(t *testing.T) {
 		case "/manifest.mpd":
 			w.Header().Set("Content-Type", "application/dash+xml")
 			fmt.Fprintf(w, `<?xml version="1.0"?>
-<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" type="static" mediaPresentationDuration="PT4S">
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" type="static" mediaPresentationDuration="PT4S" minBufferTime="PT2S">
   <ContentSteering defaultServiceLocation="alpha" queryBeforeStart="true">%s/steer.json</ContentSteering>
   <Period id="p0" start="PT0S" duration="PT4S">
     <BaseURL serviceLocation="alpha">%s/alpha/</BaseURL>
@@ -1058,7 +1058,7 @@ func TestDASHEnginePathwayClone(t *testing.T) {
 		case "/manifest.mpd":
 			w.Header().Set("Content-Type", "application/dash+xml")
 			fmt.Fprintf(w, `<?xml version="1.0"?>
-<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" type="static" mediaPresentationDuration="PT4S">
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" type="static" mediaPresentationDuration="PT4S" minBufferTime="PT2S">
   <ContentSteering defaultServiceLocation="alpha" queryBeforeStart="true">%s/steer.json</ContentSteering>
   <Period id="p0" start="PT0S" duration="PT4S">
     <BaseURL serviceLocation="alpha">%s/alpha/</BaseURL>

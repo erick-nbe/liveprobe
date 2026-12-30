@@ -319,6 +319,25 @@ func analyzeConformance(s model.Snapshot) model.ConformanceReport {
 		} else {
 			add("DASH-IF", "dash.mpd", "MPD parses with representations and addressing", "fail", "no representations discovered")
 		}
+		var dashStruct []model.Issue
+		for _, is := range s.Issues {
+			if is.Severity != model.SevWarn && is.Severity != model.SevError {
+				continue
+			}
+			if strings.HasPrefix(is.Code, "dash-spec-") {
+				dashStruct = append(dashStruct, is)
+			}
+		}
+		if len(dashStruct) > 0 {
+			add("DASH-IF", "dash.mpd-structure", "MPD elements and attributes follow ISO 23009-1 / DASH-IF constraints", "warn",
+				fmt.Sprintf("%d structural violation(s) · %s: %s", len(dashStruct), dashStruct[0].Code, dashStruct[0].Message))
+		} else if s.Stats.PlaylistFetches > 0 || len(s.Manifests) > 0 {
+			add("DASH-IF", "dash.mpd-structure", "MPD elements and attributes follow ISO 23009-1 / DASH-IF constraints", "pass",
+				"no ISO 23009-1 / DASH-IF structural violations detected")
+		} else {
+			add("DASH-IF", "dash.mpd-structure", "MPD elements and attributes follow ISO 23009-1 / DASH-IF constraints", "pending",
+				"waiting for MPD fetch")
+		}
 		var addr []string
 		for _, name := range []string{"SegmentTemplate", "SegmentList", "SegmentBase (sidx)", "Single-segment BaseURL"} {
 			if f, ok := featExists(name); ok && (f.Status == "yes" || f.Status == "info") {
