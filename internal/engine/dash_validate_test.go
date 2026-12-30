@@ -199,3 +199,90 @@ func TestSetDashViolationsLockedReplaces(t *testing.T) {
 		t.Errorf("unrelated issues lost: %s", joined)
 	}
 }
+
+func TestDASHEngineDescriptorsFeatureAndSummary(t *testing.T) {
+	mpd := `<?xml version="1.0"?>
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" type="static" mediaPresentationDuration="PT4S" minBufferTime="PT2S">
+  <ProgramInformation lang="en"><Title>Demo</Title><Source>Test</Source></ProgramInformation>
+  <Period id="p0" start="PT0S" duration="PT4S">
+    <Subset id="s1" contains="1"/>
+    <AdaptationSet id="1" contentType="text" mimeType="text/vtt" lang="en">
+      <Accessibility schemeIdUri="urn:example:acc" value="1"/>
+      <Role schemeIdUri="urn:mpeg:dash:role:2011" value="subtitle"/>
+      <Viewpoint schemeIdUri="urn:example:view" value="main"/>
+      <Rating schemeIdUri="urn:example:rating" value="PG"/>
+      <Label id="1" lang="en">English captions</Label>
+      <GroupLabel id="1" lang="en">Captions</GroupLabel>
+      <ContentComponent id="101" lang="fr" contentType="metadata" tag="cc">
+        <Accessibility schemeIdUri="urn:example:cc-acc" value="1"/>
+      </ContentComponent>
+      <Representation id="sub" bandwidth="256">
+        <BaseURL>sub.vtt</BaseURL>
+        <SubRepresentation level="0" bandwidth="128"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>`
+	srv, st := newDashValidateServer(t, mpd)
+	defer srv.Close()
+	cfg := DefaultConfig()
+	cfg.URL = srv.URL + "/manifest.mpd"
+	cfg.Segments = 1
+	cfg.Concurrency = 2
+	eng := New(cfg)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	eng.Start(ctx)
+	eng.Wait()
+	snap := eng.Snapshot()
+	if snap.Status != "complete" || snap.Error != "" {
+		t.Fatalf("status=%s err=%s issues=%+v", snap.Status, snap.Error, snap.Issues)
+	}
+	if st.vttHits < 1 {
+		t.Errorf("sidecar not fetched")
+	}
+	for _, is := range snap.Issues {
+		if strings.HasPrefix(is.Code, "dash-spec-") {
+			t.Errorf("unexpected structural issue: %+v", is)
+		}
+	}
+	foundFeat := false
+	for _, f := range snap.Features {
+		if f.Name == "DASH descriptors" && f.Status == "yes" &&
+			strings.Contains(f.Detail, "ProgramInformation=1") &&
+			strings.Contains(f.Detail, "labels=2") &&
+			strings.Contains(f.Detail, "accessibility=1") &&
+			strings.Contains(f.Detail, "viewpoints=1") &&
+			strings.Contains(f.Detail, "ratings=1") &&
+			strings.Contains(f.Detail, "subRepresentations=1") &&
+			strings.Contains(f.Detail, "contentComponents=1") {
+			foundFeat = true
+		}
+	}
+	if !foundFeat {
+		t.Errorf("DASH descriptors feature missing/wrong: %+v", snap.Features)
+	}
+	var root *model.ManifestInfo
+	for _, mf := range snap.Manifests {
+		if mf.ID == "root" {
+			root = mf
+			break
+		}
+	}
+	if root == nil {
+		t.Fatalf("root manifest missing: %+v", snap.Manifests)
+	}
+	var sections string
+	for _, sec := range root.Sections {
+		if sec.Title == "MPD" || sec.Title == "Periods" || sec.Title == "Representations" {
+			for _, row := range sec.Rows {
+				sections += row.Key + "=" + row.Value + "\n"
+			}
+		}
+	}
+	for _, want := range []string{"ProgramInformation=", "lang=en", "subsets=s1(contains=[1])", "labels=", "accessibility=1", "viewpoints=1", "ratings=1", "components=1", "subRepresentations=1"} {
+		if !strings.Contains(sections, want) {
+			t.Errorf("DASH summary missing %q:\n%s", want, sections)
+		}
+	}
+}

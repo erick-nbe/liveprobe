@@ -1945,6 +1945,69 @@ func (e *Engine) applyDASHHeadLocked(doc *dash.MPD) {
 	if len(lcevcReps) > 0 {
 		e.setFeatureLocked("LCEVC Enhancement", "yes", strings.Join(lcevcReps, " · "))
 	}
+	// DASH annotations/descriptors parsed from AdaptationSet/Representation.
+	maxLabels, maxAcc, maxViews, maxRatings, maxFP, maxSubs, maxCC := 0, 0, 0, 0, 0, 0, 0
+	labelText := ""
+	for _, r := range doc.Reps {
+		if len(r.Labels) > maxLabels {
+			maxLabels = len(r.Labels)
+		}
+		for _, l := range r.Labels {
+			if labelText == "" && l.Text != "" {
+				labelText = l.Text
+			}
+		}
+		if len(r.Accessibility) > maxAcc {
+			maxAcc = len(r.Accessibility)
+		}
+		if len(r.Viewpoints) > maxViews {
+			maxViews = len(r.Viewpoints)
+		}
+		if len(r.Ratings) > maxRatings {
+			maxRatings = len(r.Ratings)
+		}
+		if len(r.FramePacking) > maxFP {
+			maxFP = len(r.FramePacking)
+		}
+		if len(r.SubRepresentations) > maxSubs {
+			maxSubs = len(r.SubRepresentations)
+		}
+		if len(r.ContentComponents) > maxCC {
+			maxCC = len(r.ContentComponents)
+		}
+	}
+	var descParts []string
+	if n := len(doc.ProgramInfo); n > 0 {
+		descParts = append(descParts, fmt.Sprintf("ProgramInformation=%d", n))
+	}
+	if maxLabels > 0 {
+		dt := fmt.Sprintf("labels=%d", maxLabels)
+		if labelText != "" {
+			dt += " (" + shortStr(labelText, 30) + ")"
+		}
+		descParts = append(descParts, dt)
+	}
+	if maxAcc > 0 {
+		descParts = append(descParts, fmt.Sprintf("accessibility=%d", maxAcc))
+	}
+	if maxViews > 0 {
+		descParts = append(descParts, fmt.Sprintf("viewpoints=%d", maxViews))
+	}
+	if maxRatings > 0 {
+		descParts = append(descParts, fmt.Sprintf("ratings=%d", maxRatings))
+	}
+	if maxFP > 0 {
+		descParts = append(descParts, fmt.Sprintf("framePacking=%d", maxFP))
+	}
+	if maxSubs > 0 {
+		descParts = append(descParts, fmt.Sprintf("subRepresentations=%d", maxSubs))
+	}
+	if maxCC > 0 {
+		descParts = append(descParts, fmt.Sprintf("contentComponents=%d", maxCC))
+	}
+	if len(descParts) > 0 {
+		e.setFeatureLocked("DASH descriptors", "yes", strings.Join(descParts, " · "))
+	}
 	if len(doc.XLinks) > 0 {
 		bad := 0
 		for _, xl := range doc.XLinks {
@@ -2082,6 +2145,25 @@ func buildDASHInfo(ds *dashState, meta *netx.Meta, raw string, fetchMs float64, 
 	if doc.Location != "" {
 		mRows = append(mRows, kv("Location", shortStr(doc.Location, 90)))
 	}
+	for _, pi := range doc.ProgramInfo {
+		var p []string
+		if pi.Lang != "" {
+			p = append(p, "lang="+pi.Lang)
+		}
+		if pi.Title != "" {
+			p = append(p, "title="+pi.Title)
+		}
+		if pi.Source != "" {
+			p = append(p, "source="+pi.Source)
+		}
+		if pi.Copyright != "" {
+			p = append(p, "copyright="+pi.Copyright)
+		}
+		if pi.MoreInformationURL != "" {
+			p = append(p, "url="+pi.MoreInformationURL)
+		}
+		mRows = append(mRows, kv("ProgramInformation", shortStr(strings.Join(p, " · "), 180)))
+	}
 	for _, ut := range doc.UTCTiming {
 		mRows = append(mRows, kv("UTCTiming", ut.SchemeIDURI+" → "+shortStr(ut.Value, 70)))
 	}
@@ -2170,6 +2252,13 @@ func buildDASHInfo(ds *dashState, meta *netx.Meta, raw string, fetchMs float64, 
 		if p.Index == ds.activePeriod {
 			val += "  [ACTIVE]"
 		}
+		if len(p.Subsets) > 0 {
+			var subs []string
+			for _, sub := range p.Subsets {
+				subs = append(subs, fmt.Sprintf("%s(contains=%v)", sub.ID, sub.Contains))
+			}
+			val += " subsets=" + strings.Join(subs, ",")
+		}
 		pRows = append(pRows, kv("Period "+p.ID, val))
 	}
 	info.Sections = append(info.Sections, model.ManifestSection{Title: "Periods", Rows: pRows})
@@ -2216,7 +2305,39 @@ func buildDASHInfo(ds *dashState, meta *netx.Meta, raw string, fetchMs float64, 
 		if len(r.Resync) > 0 {
 			parts = append(parts, fmt.Sprintf("resync=%d", len(r.Resync)))
 		}
-		val := strings.Join(parts, " ") + "  [" + mode + "]"
+		if len(r.Labels) > 0 {
+			var ls []string
+			for _, l := range r.Labels {
+				t := l.Text
+				if l.Lang != "" {
+					t = l.Lang + ":" + t
+				}
+				if l.Group {
+					t = "group " + t
+				}
+				ls = append(ls, t)
+			}
+			parts = append(parts, "labels="+shortStr(strings.Join(ls, "/"), 60))
+		}
+		if len(r.Accessibility) > 0 {
+			parts = append(parts, fmt.Sprintf("accessibility=%d", len(r.Accessibility)))
+		}
+		if len(r.Viewpoints) > 0 {
+			parts = append(parts, fmt.Sprintf("viewpoints=%d", len(r.Viewpoints)))
+		}
+		if len(r.Ratings) > 0 {
+			parts = append(parts, fmt.Sprintf("ratings=%d", len(r.Ratings)))
+		}
+		if len(r.FramePacking) > 0 {
+			parts = append(parts, fmt.Sprintf("framePacking=%d", len(r.FramePacking)))
+		}
+		if len(r.ContentComponents) > 0 {
+			parts = append(parts, fmt.Sprintf("components=%d", len(r.ContentComponents)))
+		}
+		if len(r.SubRepresentations) > 0 {
+			parts = append(parts, fmt.Sprintf("subRepresentations=%d", len(r.SubRepresentations)))
+		}
+		val := shortStr(strings.Join(parts, " ")+"  ["+mode+"]", 200)
 		rRows = append(rRows, kv(key, val))
 	}
 	if len(rRows) > 0 {
