@@ -45,8 +45,6 @@ const dashNS = `xmlns="urn:mpeg:dash:schema:mpd:2011"`
 const validStaticDASH = `<?xml version="1.0" encoding="UTF-8"?>
 <MPD xmlns="urn:mpeg:dash:schema:mpd:2011" type="static" mediaPresentationDuration="PT10S" minBufferTime="PT2S" maxSegmentDuration="PT2S" profiles="urn:mpeg:dash:profile:isoff-live:2011,http://dashif.org/guidelines/dash">
   <BaseURL>https://cdn.example/</BaseURL>
-  <UTCTiming schemeIdUri="urn:mpeg:dash:utc:http-iso:2014" value="https://time.example/utc"/>
-  <ContentSteering defaultServiceLocation="a" queryBeforeStart="false">https://steer.example/manifest.json</ContentSteering>
   <PatchLocation ttl="30">https://cdn.example/patch.xml</PatchLocation>
   <Period id="p0" start="PT0S" duration="PT10S">
     <AdaptationSet id="1" contentType="video" mimeType="video/mp4" codecs="avc1.64001f" segmentAlignment="true" width="1280" height="720" frameRate="30" sar="1:1" par="16:9" minWidth="320" maxWidth="1920" minHeight="180" maxHeight="1080" minBandwidth="100000" maxBandwidth="8000000" minFrameRate="24" maxFrameRate="60">
@@ -67,11 +65,12 @@ const validStaticDASH = `<?xml version="1.0" encoding="UTF-8"?>
       </Representation>
     </AdaptationSet>
   </Period>
+  <UTCTiming schemeIdUri="urn:mpeg:dash:utc:http-iso:2014" value="https://time.example/utc"/>
+  <ContentSteering defaultServiceLocation="a" queryBeforeStart="false">https://steer.example/manifest.json</ContentSteering>
 </MPD>`
 
 const validDynamicDASH = `<?xml version="1.0" encoding="UTF-8"?>
 <MPD xmlns="urn:mpeg:dash:schema:mpd:2011" type="dynamic" availabilityStartTime="2026-01-01T00:00:00Z" publishTime="2026-01-01T00:05:00Z" minimumUpdatePeriod="PT2S" timeShiftBufferDepth="PT1M" suggestedPresentationDelay="PT4S" minBufferTime="PT2S" maxSegmentDuration="PT2S" profiles="urn:mpeg:dash:profile:isoff-live:2011,http://dashif.org/guidelines/dash">
-  <UTCTiming schemeIdUri="urn:mpeg:dash:utc:http-xsdate:2014" value="https://time.example/"/>
   <Period id="P0" start="PT0S">
     <AdaptationSet id="1" contentType="video" mimeType="video/mp4" codecs="avc1.64001f" segmentAlignment="true" par="16:9" width="640" height="360" frameRate="30" sar="1:1">
       <SegmentTemplate timescale="30000" media="$RepresentationID$/$Time$.m4s" startNumber="1" initialization="$RepresentationID$/init.mp4" availabilityTimeOffset="INF" availabilityTimeComplete="false">
@@ -84,10 +83,11 @@ const validDynamicDASH = `<?xml version="1.0" encoding="UTF-8"?>
       <Representation id="v1" bandwidth="1000000"/>
     </AdaptationSet>
   </Period>
+  <UTCTiming schemeIdUri="urn:mpeg:dash:utc:http-xsdate:2014" value="https://time.example/"/>
 </MPD>`
 
 const validListsAndBaseDASH = `<?xml version="1.0" encoding="UTF-8"?>
-<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" type="static" mediaPresentationDuration="PT6S" minBufferTime="PT2S">
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" type="static" mediaPresentationDuration="PT6S" minBufferTime="PT2S" profiles="urn:mpeg:dash:profile:isoff-main:2011">
   <Period id="p0" start="PT0S">
     <AdaptationSet contentType="video" mimeType="video/mp4" codecs="avc1.64001f">
       <Representation id="list" bandwidth="1000000">

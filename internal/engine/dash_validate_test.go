@@ -37,7 +37,7 @@ func newDashValidateServer(t *testing.T, mpd string) (*httptest.Server, *dashVal
 }
 
 const engineValidDASHMPD = `<?xml version="1.0"?>
-<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" type="static" mediaPresentationDuration="PT4S" minBufferTime="PT2S">
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" type="static" mediaPresentationDuration="PT4S" minBufferTime="PT2S" profiles="urn:mpeg:dash:profile:isoff-main:2011">
   <Period id="p0" start="PT0S" duration="PT4S">
     <AdaptationSet contentType="text" mimeType="text/vtt" lang="en">
       <Representation id="sub" bandwidth="256"><BaseURL>sub.vtt</BaseURL></Representation>
@@ -122,10 +122,12 @@ func TestDASHEngineMPDValidationIssues(t *testing.T) {
 		t.Fatalf("status=%s err=%s issues=%+v", snap.Status, snap.Error, snap.Issues)
 	}
 	wantCodes := map[string]bool{
-		"dash-spec-mpd-minbuffer": false,
-		"dash-spec-mpd-utc":       false,
-		"dash-spec-role":          false,
-		"dash-spec-adaptation-id": false,
+		"dash-spec-mpd-minbuffer":     false,
+		"dash-spec-mpd-utc":           false,
+		"dash-spec-role":              false,
+		"dash-spec-adaptation-id":     false,
+		"dash-spec-mpd-xsd-attribute": false,
+		"dash-spec-mpd-xsd-element":   false,
 	}
 	for _, is := range snap.Issues {
 		if _, ok := wantCodes[is.Code]; ok {
@@ -202,18 +204,17 @@ func TestSetDashViolationsLockedReplaces(t *testing.T) {
 
 func TestDASHEngineDescriptorsFeatureAndSummary(t *testing.T) {
 	mpd := `<?xml version="1.0"?>
-<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" type="static" mediaPresentationDuration="PT4S" minBufferTime="PT2S">
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" type="static" mediaPresentationDuration="PT4S" minBufferTime="PT2S" profiles="urn:mpeg:dash:profile:isoff-main:2011">
   <ProgramInformation lang="en"><Title>Demo</Title><Source>Test</Source></ProgramInformation>
   <Period id="p0" start="PT0S" duration="PT4S">
-    <Subset id="s1" contains="1"/>
     <AdaptationSet id="1" contentType="text" mimeType="text/vtt" lang="en">
+      <GroupLabel id="1" lang="en">Captions</GroupLabel>
+      <Label id="1" lang="en">English captions</Label>
       <Accessibility schemeIdUri="urn:example:acc" value="1"/>
       <Role schemeIdUri="urn:mpeg:dash:role:2011" value="subtitle"/>
-      <Viewpoint schemeIdUri="urn:example:view" value="main"/>
       <Rating schemeIdUri="urn:example:rating" value="PG"/>
-      <Label id="1" lang="en">English captions</Label>
-      <GroupLabel id="1" lang="en">Captions</GroupLabel>
-      <ContentComponent id="101" lang="fr" contentType="metadata" tag="cc">
+      <Viewpoint schemeIdUri="urn:example:view" value="main"/>
+      <ContentComponent id="101" lang="fr" contentType="application" tag="cc">
         <Accessibility schemeIdUri="urn:example:cc-acc" value="1"/>
       </ContentComponent>
       <Representation id="sub" bandwidth="256">
@@ -221,6 +222,7 @@ func TestDASHEngineDescriptorsFeatureAndSummary(t *testing.T) {
         <SubRepresentation level="0" bandwidth="128"/>
       </Representation>
     </AdaptationSet>
+    <Subset id="s1" contains="1"/>
   </Period>
 </MPD>`
 	srv, st := newDashValidateServer(t, mpd)

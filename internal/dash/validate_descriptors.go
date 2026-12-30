@@ -342,6 +342,7 @@ func validateDASHIFRules(c *vcollector, mpd *valMPD) {
 	guideline := strings.Contains(profiles, "http://dashif.org/guidelines/dash")
 	liveProfile := strings.Contains(profiles, "urn:mpeg:dash:profile:isoff-live:2011")
 	onDemandProfile := strings.Contains(profiles, "urn:mpeg:dash:profile:isoff-ondemand:2011")
+	iopOnDemand := strings.Contains(profiles, "http://dashif.org/guidelines/dash-if-ondemand")
 	ac4 := strings.Contains(profiles, "http://dashif.org/guidelines/dashif#ac-4")
 	mha1 := strings.Contains(profiles, "http://dashif.org/guidelines/dashif#mha1")
 	if !guideline && !ac4 && !mha1 {
@@ -350,6 +351,19 @@ func validateDASHIFRules(c *vcollector, mpd *valMPD) {
 	allowedMime := map[string]bool{
 		"video/mp4": true, "audio/mp4": true, "application/mp4": true,
 		"application/ttml+xml": true, "text/vtt": true, "image/jpeg": true,
+	}
+	if guideline {
+		for _, d := range []struct{ name, value string }{
+			{"mediaPresentationDuration", mpd.MediaPresentationDuration},
+			{"minimumUpdatePeriod", mpd.MinimumUpdatePeriod},
+			{"timeShiftBufferDepth", mpd.TimeShiftBufferDepth},
+			{"suggestedPresentationDelay", mpd.SuggestedPresentationDelay},
+			{"maxSegmentDuration", mpd.MaxSegmentDuration},
+		} {
+			if d.value != "" && isoDurationHasYearMonth(d.value) {
+				c.add("dashif-profile", fmt.Sprintf("MPD: DASH-IF IOP xs:duration @%s=%q must not use years or months", d.name, d.value))
+			}
+		}
 	}
 	trueCond := func(v string) bool {
 		s := strings.ToLower(strings.TrimSpace(v))
@@ -399,8 +413,40 @@ func validateDASHIFRules(c *vcollector, mpd *valMPD) {
 	}
 	for pi, p := range mpd.Periods {
 		pc := fmt.Sprintf("Period[%d]", pi)
+		if guideline {
+			for _, d := range []struct{ name, value string }{{"start", p.Start}, {"duration", p.Duration}} {
+				if d.value != "" && isoDurationHasYearMonth(d.value) {
+					c.add("dashif-profile", fmt.Sprintf("%s: DASH-IF IOP xs:duration @%s=%q must not use years or months", pc, d.name, d.value))
+				}
+			}
+		}
 		if guideline && p.SegmentList != nil {
 			c.add("dashif-profile", pc+": Period.SegmentList is not allowed for DASH-IF guideline profiles")
+		}
+		if guideline {
+			for ai := range p.AdaptationSets {
+				as := &p.AdaptationSets[ai]
+				if !trueCond(as.SegmentAlignment) {
+					continue
+				}
+				for _, sp := range as.SupplementalProperties {
+					if strings.TrimSpace(sp.SchemeIDURI) != "urn:mpeg:dash:adaptation-set-switching:2016" {
+						continue
+					}
+					for _, tok := range strings.Split(sp.Value, ",") {
+						tok = strings.TrimSpace(tok)
+						if tok == "" {
+							continue
+						}
+						for oi := range p.AdaptationSets {
+							other := &p.AdaptationSets[oi]
+							if oi != ai && strings.TrimSpace(other.ID) == tok && !trueCond(other.SegmentAlignment) {
+								c.add("dashif-profile", fmt.Sprintf("%s AdaptationSet[%d]: switchable with AdaptationSet %q, which lacks @segmentAlignment=true", pc, ai, tok))
+							}
+						}
+					}
+				}
+			}
 		}
 		videoSets := 0
 		anyMain := false
@@ -418,6 +464,23 @@ func validateDASHIFRules(c *vcollector, mpd *valMPD) {
 		for ai, as := range p.AdaptationSets {
 			ac := fmt.Sprintf("%s AdaptationSet[%d]", pc, ai)
 			ct := strings.ToLower(strings.TrimSpace(as.ContentType))
+			if guideline && (onDemandProfile || iopOnDemand) {
+				for _, rep := range as.Representations {
+					rc := fmt.Sprintf("%s Representation %q", ac, rep.ID)
+					base := rep.SegmentBase
+					if base == nil {
+						base = as.SegmentBase
+					}
+					if base == nil {
+						base = p.SegmentBase
+					}
+					if base == nil {
+						c.add("dashif-profile", rc+": IOP On-Demand Representation requires SegmentBase")
+					} else if strings.TrimSpace(base.IndexRange) == "" {
+						c.add("dashif-profile", rc+": IOP On-Demand SegmentBase requires @indexRange")
+					}
+				}
+			}
 			if guideline {
 				if as.MimeType != "" && !allowedMime[strings.TrimSpace(as.MimeType)] {
 					c.add("dashif-profile", fmt.Sprintf("%s: mimeType %q is not one of the DASH-IF IOP media types", ac, as.MimeType))
@@ -425,8 +488,22 @@ func validateDASHIFRules(c *vcollector, mpd *valMPD) {
 				if liveProfile && !trueCond(as.SegmentAlignment) {
 					c.add("dashif-profile", ac+": Live profile requires @segmentAlignment=true")
 				}
-				if onDemandProfile && !trueCond(as.SubsegmentAlignment) {
-					c.add("dashif-profile", ac+": On-Demand profile requires @subsegmentAlignment=true")
+				if onDemandProfile || iopOnDemand {
+					if !trueCond(as.SubsegmentAlignment) {
+						c.add("dashif-profile", ac+": On-Demand profile requires @subsegmentAlignment=true")
+					}
+					if sap := strings.TrimSpace(as.SubsegmentStartsWithSAP); sap != "1" && sap != "2" {
+						c.add("dashif-profile", ac+": On-Demand profile requires @subsegmentStartsWithSAP 1 or 2")
+					}
+				}
+				for _, cp := range as.ContentProtections {
+					scheme := strings.TrimSpace(cp.SchemeIDURI)
+					if scheme == "urn:mpeg:dash:mp4protection:2011" && strings.TrimSpace(cp.DefaultKID) == "" {
+						c.add("dashif-profile", ac+": DASH-IF IOP mp4protection ContentProtection requires cenc:default_KID")
+					}
+					if strings.HasPrefix(strings.ToLower(scheme), "urn:uuid:") && strings.TrimSpace(cp.Value) == "" {
+						c.add("dashif-profile", ac+": DASH-IF IOP DRM ContentProtection descriptor requires @value")
+					}
 				}
 				if ct == "video" {
 					if strings.TrimSpace(as.Par) == "" {

@@ -68,6 +68,7 @@ type valMPD struct {
 	ContentSteering            *valContentSteering     `xml:"ContentSteering"`
 	PatchLocations             []valPatchLocation      `xml:"PatchLocation"`
 	EventStreams               []valEventStream        `xml:"EventStream"`
+	Metrics                    []valMetrics            `xml:"Metrics"`
 	ProgramInformations        []valProgramInformation `xml:"ProgramInformation"`
 	Periods                    []valPeriod             `xml:"Period"`
 }
@@ -156,6 +157,17 @@ type valBaseURL struct {
 	Value string `xml:",chardata"`
 }
 
+type valMetrics struct {
+	Reporting []valReporting `xml:"Reporting"`
+}
+
+type valReporting struct {
+	SchemeIDURI  string `xml:"schemeIdUri,attr"`
+	Value        string `xml:"value,attr"`
+	ReportingURL string `xml:"reportingUrl,attr"`
+	Probability  string `xml:"probability,attr"`
+}
+
 type valPeriod struct {
 	ID              string              `xml:"id,attr"`
 	Start           string              `xml:"start,attr"`
@@ -163,6 +175,7 @@ type valPeriod struct {
 	Href            string              `xml:"http://www.w3.org/1999/xlink href,attr"`
 	Actuate         string              `xml:"http://www.w3.org/1999/xlink actuate,attr"`
 	BaseURLs        []valBaseURL        `xml:"BaseURL"`
+	AssetIdentifier []valDescriptor     `xml:"AssetIdentifier"`
 	SegmentTemplate *valSegmentTemplate `xml:"SegmentTemplate"`
 	SegmentList     *valSegmentList     `xml:"SegmentList"`
 	SegmentBase     *valSegmentBase     `xml:"SegmentBase"`
@@ -182,6 +195,7 @@ type valAdaptationSet struct {
 	Codecs                  string                 `xml:"codecs,attr"`
 	Lang                    string                 `xml:"lang,attr"`
 	Profiles                string                 `xml:"profiles,attr"`
+	ContainerProfiles       string                 `xml:"containerProfiles,attr"`
 	Par                     string                 `xml:"par,attr"`
 	ScanType                string                 `xml:"scanType,attr"`
 	Width                   string                 `xml:"width,attr"`
@@ -222,40 +236,42 @@ type valAdaptationSet struct {
 }
 
 type valRepresentation struct {
-	ID                     string                 `xml:"id,attr"`
-	Href                   string                 `xml:"http://www.w3.org/1999/xlink href,attr"`
-	Actuate                string                 `xml:"http://www.w3.org/1999/xlink actuate,attr"`
-	MimeType               string                 `xml:"mimeType,attr"`
-	Codecs                 string                 `xml:"codecs,attr"`
-	Bandwidth              string                 `xml:"bandwidth,attr"`
-	AverageBandwidth       string                 `xml:"averageBandwidth,attr"`
-	Width                  string                 `xml:"width,attr"`
-	Height                 string                 `xml:"height,attr"`
-	FrameRate              string                 `xml:"frameRate,attr"`
-	SAR                    string                 `xml:"sar,attr"`
-	AudioSamplingRate      string                 `xml:"audioSamplingRate,attr"`
-	QualityRanking         string                 `xml:"qualityRanking,attr"`
-	ScanType               string                 `xml:"scanType,attr"`
-	Profiles               string                 `xml:"profiles,attr"`
-	DependencyID           string                 `xml:"dependencyId,attr"`
-	MediaStreamStructureID string                 `xml:"mediaStreamStructureId,attr"`
-	BaseURLs               []valBaseURL           `xml:"BaseURL"`
-	SegmentTemplate        *valSegmentTemplate    `xml:"SegmentTemplate"`
-	SegmentList            *valSegmentList        `xml:"SegmentList"`
-	SegmentBase            *valSegmentBase        `xml:"SegmentBase"`
-	ContentProtections     []valContentProtection `xml:"ContentProtection"`
-	AudioChannelConfigs    []valDescriptor        `xml:"AudioChannelConfiguration"`
-	Roles                  []valDescriptor        `xml:"Role"`
-	Accessibility          []valDescriptor        `xml:"Accessibility"`
-	Viewpoints             []valDescriptor        `xml:"Viewpoint"`
-	Ratings                []valDescriptor        `xml:"Rating"`
-	Labels                 []valLabel             `xml:"Label"`
-	GroupLabels            []valLabel             `xml:"GroupLabel"`
-	FramePacking           []valDescriptor        `xml:"FramePacking"`
-	SubRepresentations     []valSubRepresentation `xml:"SubRepresentation"`
-	EssentialProperties    []valDescriptor        `xml:"EssentialProperty"`
-	SupplementalProperties []valDescriptor        `xml:"SupplementalProperty"`
-	InbandEventStreams     []valInbandEventStream `xml:"InbandEventStream"`
+	ID                      string                 `xml:"id,attr"`
+	Href                    string                 `xml:"http://www.w3.org/1999/xlink href,attr"`
+	Actuate                 string                 `xml:"http://www.w3.org/1999/xlink actuate,attr"`
+	MimeType                string                 `xml:"mimeType,attr"`
+	Codecs                  string                 `xml:"codecs,attr"`
+	Bandwidth               string                 `xml:"bandwidth,attr"`
+	AverageBandwidth        string                 `xml:"averageBandwidth,attr"`
+	Width                   string                 `xml:"width,attr"`
+	Height                  string                 `xml:"height,attr"`
+	FrameRate               string                 `xml:"frameRate,attr"`
+	SAR                     string                 `xml:"sar,attr"`
+	AudioSamplingRate       string                 `xml:"audioSamplingRate,attr"`
+	QualityRanking          string                 `xml:"qualityRanking,attr"`
+	StartWithSAP            string                 `xml:"startWithSAP,attr"`
+	SubsegmentStartsWithSAP string                 `xml:"subsegmentStartsWithSAP,attr"`
+	ScanType                string                 `xml:"scanType,attr"`
+	Profiles                string                 `xml:"profiles,attr"`
+	DependencyID            string                 `xml:"dependencyId,attr"`
+	MediaStreamStructureID  string                 `xml:"mediaStreamStructureId,attr"`
+	BaseURLs                []valBaseURL           `xml:"BaseURL"`
+	SegmentTemplate         *valSegmentTemplate    `xml:"SegmentTemplate"`
+	SegmentList             *valSegmentList        `xml:"SegmentList"`
+	SegmentBase             *valSegmentBase        `xml:"SegmentBase"`
+	ContentProtections      []valContentProtection `xml:"ContentProtection"`
+	AudioChannelConfigs     []valDescriptor        `xml:"AudioChannelConfiguration"`
+	Roles                   []valDescriptor        `xml:"Role"`
+	Accessibility           []valDescriptor        `xml:"Accessibility"`
+	Viewpoints              []valDescriptor        `xml:"Viewpoint"`
+	Ratings                 []valDescriptor        `xml:"Rating"`
+	Labels                  []valLabel             `xml:"Label"`
+	GroupLabels             []valLabel             `xml:"GroupLabel"`
+	FramePacking            []valDescriptor        `xml:"FramePacking"`
+	SubRepresentations      []valSubRepresentation `xml:"SubRepresentation"`
+	EssentialProperties     []valDescriptor        `xml:"EssentialProperty"`
+	SupplementalProperties  []valDescriptor        `xml:"SupplementalProperty"`
+	InbandEventStreams      []valInbandEventStream `xml:"InbandEventStream"`
 }
 
 type valSegmentTemplate struct {
@@ -337,6 +353,9 @@ type valEvent struct {
 	PresentationTime string `xml:"presentationTime,attr"`
 	Duration         string `xml:"duration,attr"`
 	ID               string `xml:"id,attr"`
+	MessageData      string `xml:"messageData,attr"`
+	ContentEncoding  string `xml:"contentEncoding,attr"`
+	InnerXML         string `xml:",innerxml"`
 }
 
 type valInbandEventStream struct {
@@ -1210,6 +1229,7 @@ func Validate(doc *MPD) []Violation {
 		c.add("mpd-xml", fmt.Sprintf("MPD XML cannot be inspected structurally: %v", err))
 		return c.violations()
 	}
+	validateMPDXSD(c, []byte(doc.Raw))
 	typ := strings.ToLower(strings.TrimSpace(vmpd.Type))
 	if typ == "" {
 		typ = "static"
@@ -1330,6 +1350,9 @@ func Validate(doc *MPD) []Violation {
 	validateExtendedDescriptors(c, &vmpd)
 	validateDASHIFRules(c, &vmpd)
 	validateHbbTVDVBWaveRules(c, &vmpd)
+	validateDVBDashExtended(c, &vmpd, len(doc.Raw))
+	validateISOProfileRules(c, &vmpd)
+	validateCMAFProfileRules(c, &vmpd)
 
 	// Effective segment information from resolved representations.
 	for _, rep := range doc.Reps {

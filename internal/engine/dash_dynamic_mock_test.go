@@ -813,7 +813,7 @@ func TestStaticDASHThumbnails(t *testing.T) {
 		case "/manifest.mpd":
 			w.Header().Set("Content-Type", "application/dash+xml")
 			fmt.Fprint(w, `<?xml version="1.0"?>
-<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" type="static" mediaPresentationDuration="PT4S" minBufferTime="PT2S">
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" type="static" mediaPresentationDuration="PT4S" minBufferTime="PT2S" profiles="urn:mpeg:dash:profile:isoff-main:2011">
   <Period id="p0" start="PT0S" duration="PT4S">
     <AdaptationSet contentType="image" mimeType="image/jpeg">
       <SegmentTemplate timescale="1000" duration="2000" startNumber="1" media="$RepresentationID$/tile_$Number$.jpg"/>
@@ -1058,8 +1058,7 @@ func TestDASHEnginePathwayClone(t *testing.T) {
 		case "/manifest.mpd":
 			w.Header().Set("Content-Type", "application/dash+xml")
 			fmt.Fprintf(w, `<?xml version="1.0"?>
-<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" type="static" mediaPresentationDuration="PT4S" minBufferTime="PT2S">
-  <ContentSteering defaultServiceLocation="alpha" queryBeforeStart="true">%s/steer.json</ContentSteering>
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" type="static" mediaPresentationDuration="PT4S" minBufferTime="PT2S" profiles="urn:mpeg:dash:profile:isoff-main:2011">
   <Period id="p0" start="PT0S" duration="PT4S">
     <BaseURL serviceLocation="alpha">%s/alpha/</BaseURL>
     <BaseURL serviceLocation="beta">http://beta.invalid/live/</BaseURL>
@@ -1067,6 +1066,7 @@ func TestDASHEnginePathwayClone(t *testing.T) {
       <Representation id="captions" bandwidth="256"><BaseURL>captions.vtt</BaseURL></Representation>
     </AdaptationSet>
   </Period>
+  <ContentSteering defaultServiceLocation="alpha" queryBeforeStart="true">%s/steer.json</ContentSteering>
 </MPD>`, base, base)
 		case "/steer.json":
 			steeringHits.Add(1)
@@ -1233,7 +1233,7 @@ func TestDASHEngineClearKeyCENCDecryption(t *testing.T) {
 		case "/manifest.mpd":
 			w.Header().Set("Content-Type", "application/dash+xml")
 			fmt.Fprintf(w, `<?xml version="1.0"?>
-<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" xmlns:cenc="urn:mpeg:cenc:2013" xmlns:clearkey="http://dashif.org/guidelines/clearKey" type="static" mediaPresentationDuration="PT1S" minBufferTime="PT1S">
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" xmlns:cenc="urn:mpeg:cenc:2013" xmlns:clearkey="http://dashif.org/guidelines/clearKey" type="static" mediaPresentationDuration="PT1S" minBufferTime="PT1S" profiles="urn:mpeg:dash:profile:isoff-main:2011">
   <Period id="p0" start="PT0S" duration="PT1S">
     <AdaptationSet contentType="video" mimeType="video/mp4" codecs="avc1.64000a">
       <ContentProtection schemeIdUri="urn:mpeg:dash:mp4protection:2011" value="cenc" cenc:default_KID="aabbccdd-eeff-0011-2233-445566778899"/>

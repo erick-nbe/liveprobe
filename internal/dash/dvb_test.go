@@ -1,0 +1,134 @@
+package dash
+
+import (
+	"strconv"
+	"strings"
+	"testing"
+)
+
+const (
+	dvbTestLiveProfiles = "urn:mpeg:dash:profile:isoff-live:2011,urn:dvb:dash:profile:dvb-dash:2014,urn:dvb:dash:profile:dvb-dash:isoff-ext-live:2014"
+	dvbTestVodProfiles  = "urn:mpeg:dash:profile:isoff-ondemand:2011,urn:dvb:dash:profile:dvb-dash:2014,urn:dvb:dash:profile:dvb-dash:isoff-ext-on-demand:2014"
+	dvbTestTemplate     = `<SegmentTemplate timescale="1" duration="2" media="$RepresentationID$-$Number$.m4s" initialization="$RepresentationID$-init.mp4"/>`
+	dvbTestVideoAS      = `<AdaptationSet id="1" contentType="video" mimeType="video/mp4" codecs="avc1.64001f" par="16:9" maxWidth="640" maxHeight="360" maxFrameRate="30" segmentAlignment="true" startWithSAP="1">` + dvbTestTemplate + `<Representation id="v" bandwidth="300000" width="640" height="360" frameRate="30" sar="1:1"/></AdaptationSet>`
+	dvbTestAudioAS      = `<AdaptationSet id="2" contentType="audio" mimeType="audio/mp4" lang="en" segmentAlignment="true" startWithSAP="1"><AudioChannelConfiguration schemeIdUri="urn:mpeg:dash:23003:3:audio_channel_configuration:2011" value="2"/><Role schemeIdUri="urn:mpeg:dash:role:2011" value="main"/>` + dvbTestTemplate + `<Representation id="a" bandwidth="64000" codecs="mp4a.40.2" audioSamplingRate="48000"/></AdaptationSet>`
+)
+
+func dvbTestMPD(body string) string {
+	return dashProfileMPD(dvbTestLiveProfiles, `type="static" maxSegmentDuration="PT2S"`, body)
+}
+
+func dvbTestPeriod(asets string) string {
+	return `<Period id="p0" start="PT0S" duration="PT4S">` + asets + `</Period>`
+}
+
+func TestValidateDVBDashExtendedBaseline(t *testing.T) {
+	raw := dvbTestMPD(dvbTestPeriod(dvbTestVideoAS + dvbTestAudioAS))
+	if vs := Validate(mustParseDashValidate(t, raw)); len(vs) != 0 {
+		t.Fatalf("compliant extended DVB baseline violations: %s", dashViolationSummary(vs))
+	}
+}
+
+func TestValidateDVBDashExtendedRules(t *testing.T) {
+	check := func(name, raw string, want bool) {
+		t.Helper()
+		vs := Validate(mustParseDashValidate(t, raw))
+		if got := dashHasViolation(vs, "dvb-profile"); got != want {
+			t.Errorf("%s: dvb-profile=%v want %v: %s", name, got, want, dashViolationSummary(vs))
+		}
+	}
+	base := dvbTestMPD(dvbTestPeriod(dvbTestVideoAS + dvbTestAudioAS))
+	ec3Valid := strings.NewReplacer(`codecs="mp4a.40.2"`, `codecs="ec-3"`,
+		`schemeIdUri="urn:mpeg:dash:23003:3:audio_channel_configuration:2011" value="2"`, `schemeIdUri="`+dvbDolbyACC2014+`" value="3F00"`).Replace(dvbTestAudioAS)
+	audioMissingFields := strings.NewReplacer(` codecs="mp4a.40.2" audioSamplingRate="48000"`, ``,
+		`<AudioChannelConfiguration schemeIdUri="urn:mpeg:dash:23003:3:audio_channel_configuration:2011" value="2"/>`, ``).Replace(dvbTestAudioAS)
+
+	t.Run("audio", func(t *testing.T) {
+		check("missing-role", dvbTestMPD(dvbTestPeriod(dvbTestVideoAS+strings.Replace(dvbTestAudioAS, `<Role schemeIdUri="urn:mpeg:dash:role:2011" value="main"/>`, ``, 1))), true)
+		check("missing-fields", dvbTestMPD(dvbTestPeriod(dvbTestVideoAS+audioMissingFields)), true)
+		check("ec3-valid-acc", dvbTestMPD(dvbTestPeriod(dvbTestVideoAS+ec3Valid)), false)
+		check("ec3-bad-acc", dvbTestMPD(dvbTestPeriod(dvbTestVideoAS+strings.Replace(dvbTestAudioAS, `codecs="mp4a.40.2"`, `codecs="ec-3"`, 1))), true)
+		check("bad-fallback", dvbTestMPD(dvbTestPeriod(dvbTestVideoAS+strings.Replace(dvbTestAudioAS, `<AudioChannelConfiguration`, `<SupplementalProperty schemeIdUri="urn:dvb:dash:fallback_adaptation_set:2014" value="99"/><AudioChannelConfiguration`, 1))), true)
+		check("bandwidth-share", dvbTestMPD(dvbTestPeriod(dvbTestVideoAS+strings.Replace(dvbTestAudioAS, `bandwidth="64000"`, `bandwidth="100000"`, 1))), true)
+		check("unsupported-codec", dvbTestMPD(dvbTestPeriod(dvbTestVideoAS+strings.Replace(dvbTestAudioAS, `codecs="mp4a.40.2"`, `codecs="vp09.00.10.08"`, 1))), true)
+	})
+	t.Run("video", func(t *testing.T) {
+		check("missing-par", dvbTestMPD(dvbTestPeriod(strings.Replace(dvbTestVideoAS, ` par="16:9"`, ``, 1)+dvbTestAudioAS)), true)
+		check("missing-rep-width", dvbTestMPD(dvbTestPeriod(strings.Replace(dvbTestVideoAS, ` width="640"`, ``, 1)+dvbTestAudioAS)), true)
+		check("interlaced-missing-scan", dvbTestMPD(dvbTestPeriod(strings.Replace(dvbTestVideoAS, `<Representation id="v"`, `<Representation id="v" scanType="interlaced"`, 1)+`<AdaptationSet id="3" contentType="video" mimeType="video/mp4" codecs="avc1.64001f" par="16:9" maxWidth="640" maxHeight="360" maxFrameRate="30" segmentAlignment="true" startWithSAP="1">`+dvbTestTemplate+`<Representation id="v2" bandwidth="300000" width="640" height="360" frameRate="30" sar="1:1"/></AdaptationSet>`+dvbTestAudioAS)), true)
+		check("frame-rates-nonmultiple", dvbTestMPD(dvbTestPeriod(strings.Replace(dvbTestVideoAS, `<Representation id="v" bandwidth="300000" width="640" height="360" frameRate="30" sar="1:1"/>`, `<Representation id="v1" bandwidth="300000" width="640" height="360" frameRate="25" sar="1:1"/><Representation id="v2" bandwidth="400000" width="640" height="360" frameRate="30" sar="1:1"/>`, 1)+dvbTestAudioAS)), true)
+		check("bad-resolution", dvbTestMPD(dvbTestPeriod(strings.NewReplacer(`maxWidth="640" maxHeight="360"`, `maxWidth="1000" maxHeight="600"`, `width="640" height="360"`, `width="1000" height="600"`).Replace(dvbTestVideoAS)+dvbTestAudioAS)), true)
+		check("content-protection-missing-mp4", dvbTestMPD(dvbTestPeriod(strings.Replace(dvbTestVideoAS, `<SegmentTemplate`, `<ContentProtection schemeIdUri="urn:uuid:edef8ba9-79d6-4ace-a3c8-27dcd51d21ed" value="Widevine"/><SegmentTemplate`, 1)+dvbTestAudioAS)), true)
+		check("content-protection-bad-value", dvbTestMPD(dvbTestPeriod(strings.Replace(dvbTestVideoAS, `<SegmentTemplate`, `<ContentProtection schemeIdUri="urn:mpeg:dash:mp4protection:2011" value="cens"/><ContentProtection schemeIdUri="urn:uuid:edef8ba9-79d6-4ace-a3c8-27dcd51d21ed" value="Widevine"/><SegmentTemplate`, 1)+dvbTestAudioAS)), true)
+		check("content-protection-valid", dvbTestMPD(dvbTestPeriod(strings.Replace(dvbTestVideoAS, `<SegmentTemplate`, `<ContentProtection schemeIdUri="urn:mpeg:dash:mp4protection:2011" value="cenc"/><ContentProtection schemeIdUri="urn:uuid:edef8ba9-79d6-4ace-a3c8-27dcd51d21ed" value="Widevine"/><SegmentTemplate`, 1)+dvbTestAudioAS)), false)
+		check("content-protection-on-representation", dvbTestMPD(dvbTestPeriod(strings.Replace(dvbTestVideoAS, `<Representation id="v" bandwidth="300000" width="640" height="360" frameRate="30" sar="1:1"/>`, `<Representation id="v" bandwidth="300000" width="640" height="360" frameRate="30" sar="1:1"><ContentProtection schemeIdUri="urn:mpeg:dash:mp4protection:2011" value="cenc"/></Representation>`, 1)+dvbTestAudioAS)), true)
+		check("font-descriptor", dvbTestMPD(dvbTestPeriod(strings.Replace(dvbTestVideoAS, `<SegmentTemplate`, `<SupplementalProperty schemeIdUri="urn:dvb:dash:fontdownload:2014" value="1"/><SegmentTemplate`, 1)+dvbTestAudioAS)), true)
+	})
+	t.Run("subtitles", func(t *testing.T) {
+		text := func(codecs string) string {
+			return dvbTestMPD(dvbTestPeriod(dvbTestVideoAS + dvbTestAudioAS + `<AdaptationSet id="3" contentType="text" mimeType="application/mp4" lang="en">` + dvbTestTemplate + `<Representation id="s" bandwidth="1000" codecs="` + codecs + `"/></AdaptationSet>`))
+		}
+		check("bad-codecs", text("wvtt"), true)
+		check("stpp-valid", text("stpp.ttml.im1t"), false)
+	})
+	t.Run("events", func(t *testing.T) {
+		tvAnytime := func(event string) string {
+			return dvbTestMPD(`<Period id="p0" start="PT0S" duration="PT4S"><EventStream schemeIdUri="urn:dvb:iptv:cpm:2014" value="1">` + event + `</EventStream>` + dvbTestVideoAS + dvbTestAudioAS + `</Period>`)
+		}
+		check("tv-anytime-missing-presentation-time", tvAnytime(`<Event><![CDATA[]]></Event>`), true)
+		check("tv-anytime-valid", tvAnytime(`<Event presentationTime="0"><![CDATA[<test/>]]></Event>`), false)
+		scte := func(attrs, inner string) string {
+			return dvbTestMPD(`<Period id="p0" start="PT0S" duration="PT4S"><EventStream schemeIdUri="urn:scte:scte35:2014:xml+bin" ` + attrs + `>` + inner + `</EventStream>` + dvbTestVideoAS + dvbTestAudioAS + `</Period>`)
+		}
+		check("scte35-invalid", scte(`timescale="90000" value="bad"`, `<Event presentationTime="0" duration="4294967295" messageData="x"><Signal xmlns="urn:scte:scte35:2014:xml+bin"><Binary>not-base64!</Binary></Signal></Event>`), true)
+		check("scte35-valid", scte(`timescale="90000"`, `<Event presentationTime="0" duration="9000"><Signal xmlns="urn:scte:scte35:2014:xml+bin"><Binary>AAAA</Binary></Signal></Event>`), false)
+		check("scte35-timescale-not-frame-multiple", scte(`timescale="1000"`, `<Event presentationTime="0" duration="9000"><Signal xmlns="urn:scte:scte35:2014:xml+bin"><Binary>AAAA</Binary></Signal></Event>`), true)
+	})
+	t.Run("reporting-utc-limits", func(t *testing.T) {
+		reporting := func(url, prob string) string {
+			return `<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" type="static" mediaPresentationDuration="PT4S" minBufferTime="PT2S" profiles="` + dvbTestLiveProfiles + `">` +
+				dvbTestPeriod(dvbTestVideoAS+dvbTestAudioAS) +
+				`<Metrics metrics="1"><Reporting schemeIdUri="urn:dvb:dash:reporting:2014" value="1" reportingUrl="` + url + `" probability="` + prob + `"/></Metrics></MPD>`
+		}
+		check("reporting-relative-url", reporting("/metrics", "500"), true)
+		check("reporting-valid", reporting("https://metrics.example/report", "500"), false)
+		check("reporting-bad-probability", reporting("https://metrics.example/report", "5000"), true)
+		dynAttrs := `type="dynamic" availabilityStartTime="2026-01-01T00:00:00Z" publishTime="2026-01-01T00:00:00Z" minimumUpdatePeriod="PT2S"`
+		dynBody := dvbTestPeriod(dvbTestVideoAS + dvbTestAudioAS)
+		check("dynamic-missing-utctiming", dashProfileMPD(dvbTestLiveProfiles, dynAttrs, dynBody), true)
+		check("dynamic-with-utctiming", dashProfileMPD(dvbTestLiveProfiles, dynAttrs, dynBody+`<UTCTiming schemeIdUri="urn:mpeg:dash:utc:http-iso:2014" value="https://time.example/"/>`), false)
+		check("minimum-update-period-short", dashProfileMPD(dvbTestLiveProfiles, `type="static" minimumUpdatePeriod="PT0.5S"`, dynBody), true)
+		var many strings.Builder
+		many.WriteString(`<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" type="static" mediaPresentationDuration="PT65S" minBufferTime="PT2S" profiles="` + dvbTestLiveProfiles + `">`)
+		for i := 0; i < 65; i++ {
+			many.WriteString(`<Period id="p` + strconv.Itoa(i) + `" start="PT` + strconv.Itoa(i) + `S" duration="PT1S"/>`)
+		}
+		many.WriteString(`</MPD>`)
+		check("too-many-periods", many.String(), true)
+		check("mpd-too-large", strings.Replace(base, `<Period`, `<!--`+strings.Repeat("x", 257*1024)+`--><Period`, 1), true)
+	})
+	t.Run("continuity", func(t *testing.T) {
+		contAS := func(lang, asr, supp string) string {
+			sp := ""
+			if supp != "" {
+				sp = `<SupplementalProperty schemeIdUri="urn:dvb:dash:period_continuity:2014" value="` + supp + `"/>`
+			}
+			return `<AdaptationSet id="2" contentType="audio" mimeType="audio/mp4" lang="` + lang + `" segmentAlignment="true" startWithSAP="1"><AudioChannelConfiguration schemeIdUri="urn:mpeg:dash:23003:3:audio_channel_configuration:2011" value="2"/>` + sp + `<Role schemeIdUri="urn:mpeg:dash:role:2011" value="main"/>` + dvbTestTemplate + `<Representation id="a" bandwidth="64000" codecs="mp4a.40.2" audioSamplingRate="` + asr + `"/></AdaptationSet>`
+		}
+		asset := `<AssetIdentifier schemeIdUri="urn:example:asset" value="asset-1"/>`
+		contMPD := func(body string) string {
+			return dashProfileMPD(dvbTestLiveProfiles, `type="static" maxSegmentDuration="PT2S"`, body)
+		}
+		p0 := func() string {
+			return `<Period id="p0" start="PT0S" duration="PT4S">` + asset + contAS("en", "48000", "") + `</Period>`
+		}
+		p1 := func(lang, asr, supp string) string {
+			return `<Period id="p1" start="PT4S" duration="PT4S">` + asset + contAS(lang, asr, supp) + `</Period>`
+		}
+		check("valid", contMPD(p0()+p1("en", "48000", "p0")), false)
+		check("audio-signature-diff", contMPD(p0()+p1("en", "44100", "p0")), true)
+		check("lang-diff", contMPD(p0()+p1("fr", "48000", "p0")), true)
+		check("bad-target", contMPD(p0()+p1("en", "48000", "missing")), true)
+		check("missing-asset-identifier", contMPD(`<Period id="p0" start="PT0S" duration="PT4S">`+contAS("en", "48000", "")+`</Period>`+`<Period id="p1" start="PT4S" duration="PT4S">`+contAS("en", "48000", "p0")+`</Period>`), true)
+	})
+}
