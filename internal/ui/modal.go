@@ -203,31 +203,39 @@ func kvLine(width int, key, val string, kvColor lipgloss.Style) string {
 
 func wrapPlain(s string, width int, prefix string) []string {
 	if width < 10 {
-		return []string{s}
+		return strings.Split(strings.ReplaceAll(s, "\r\n", "\n"), "\n")
 	}
+	pad := strings.Repeat(" ", swidth(prefix))
 	var out []string
-	r := []rune(s)
-	first := true
-	for len(r) > 0 {
-		avail := width
-		if first {
-			avail -= swidth(prefix)
+	paras := strings.Split(strings.ReplaceAll(s, "\r\n", "\n"), "\n")
+	for pi, para := range paras {
+		if para == "" {
+			if len(paras) > 1 && pi > 0 && pi < len(paras)-1 {
+				out = append(out, pad)
+			}
+			continue
 		}
-		if avail < 10 {
-			avail = 10
+		r := []rune(para)
+		for len(r) > 0 {
+			avail := width
+			if len(out) == 0 {
+				avail -= swidth(prefix)
+			}
+			if avail < 10 {
+				avail = 10
+			}
+			n := avail
+			if n > len(r) {
+				n = len(r)
+			}
+			chunk := string(r[:n])
+			if len(out) == 0 {
+				out = append(out, prefix+chunk)
+			} else {
+				out = append(out, pad+chunk)
+			}
+			r = r[n:]
 		}
-		n := avail
-		if n > len(r) {
-			n = len(r)
-		}
-		chunk := string(r[:n])
-		if first {
-			out = append(out, prefix+chunk)
-			first = false
-		} else {
-			out = append(out, strings.Repeat(" ", swidth(prefix))+chunk)
-		}
-		r = r[n:]
 	}
 	if len(out) == 0 {
 		out = []string{prefix}
