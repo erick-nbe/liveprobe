@@ -27,13 +27,17 @@ var glossaryEntries = []glossaryEntry{
 	{"Subset", "DASH Period element restricting active AdaptationSet combinations; @contains lists AdaptationSet ids and must be non-empty."},
 	{"Label", "DASH Label/GroupLabel element (id, lang, text) annotating AdaptationSets/Representations for selection UIs; same Label id stays on the same MPD level and GroupLabel ids are unique."},
 	{"FramePacking", "DASH descriptor signalling frame-packing/stereo arrangement (14496 23001-8 or 13818 URN with value 0-6 and matching codecs/mimeType)."},
-	{"Interstitials", "HLS EXT-X-DATERANGE class com.apple.hls.interstitial (RFC 8216bis Appendix D) scheduling alternate/ad content with X-ASSET-URI or X-ASSET-LIST, resume offset, snap/restrict, timeline hints and skip-control attributes."},
-	{"Preload Date Range", "HLS EXT-X-DATERANGE class com.apple.hls.preload (Appendix F) with X-URI, X-TARGET-ID, X-TARGET-CLASS and DURATION/END-DATE (no CUE/END-ON-NEXT) to preload an interstitial resource."},
+	{"Interstitials", "HLS EXT-X-DATERANGE class com.apple.hls.interstitial (RFC 8216bis Appendix D) scheduling alternate/ad content with X-ASSET-URI or X-ASSET-LIST, resume offset, snap/restrict, timeline hints and skip-control attributes; the X-ASSET-LIST JSON is fetched and validated by the engine."},
+	{"X-ASSET-LIST", "HLS interstitial asset-list URL pointing to JSON with case-sensitive ASSETS[{URI,DURATION}] (absolute URI, decimal duration) and optional SKIP-CONTROL {OFFSET,DURATION,LABEL-ID}; fetched with cache and reported as interstitial-asset-list issues on failure."},
+	{"Preload Date Range", "HLS EXT-X-DATERANGE class com.apple.hls.preload (Appendix F) with X-URI, X-TARGET-ID, X-TARGET-CLASS and DURATION/END-DATE (no CUE/END-ON-NEXT); the engine fetches X-URI and validates it as an HLS playlist or asset-list JSON."},
 	{"EXT-X-TARGETDURATION", "HLS media playlist upper bound: every EXTINF rounded to the nearest integer must be <= it; required tag."},
 	{"EXT-X-SERVER-CONTROL", "HLS LL-HLS server capabilities: CAN-BLOCK-RELOAD, CAN-SKIP-UNTIL (>=6x target duration), CAN-SKIP-DATERANGES, HOLD-BACK (>=3x target duration) and PART-HOLD-BACK (>=2x part target)."},
 	{"EXT-X-START", "HLS tag with preferred playback start offset (TIME-OFFSET required, PRECISE=YES/NO); at most one per playlist."},
 	{"RFC 8216bis", "HTTP Live Streaming 2nd Edition (draft-pantos-hls-rfc8216bis): playlist tags, LL-HLS, Content Steering and validation requirements."},
 	{"DASH-IF IOP", "DASH Industry Forum Interoperability Points: profiles and guidelines built on ISO/IEC 23009-1, validated by the conformance checklist."},
+	{"HbbTV", "HbbTV 1.5 DASH profile (urn:hbbtv:dash:profile:isoff-live:2012): DASH-IF schematron rules forbid subsegmentAlignment=true and subsegmentStartsWithSAP 1/2, constrain SAP=3 targets, Representation BaseURL and SegmentTemplate presence, and require segmentAlignment with DASH-IF guideline."},
+	{"DVB-DASH", "ETSI TS 103 285 DVB profile: live vs on-demand extended profiles, Period.SegmentList exclusion, main roles for multiple video/audio sets, SegmentTemplate/alignment/SAP/maxSegmentDuration, BaseURL on-demand, xxx/mp4 mimeType and availabilityTimeOffset <= duration/timescale."},
+	{"CTA WAVE", "CTA WAVE test-content media profile (urn:cta:wave:test-content-media-profile:2022) validated for cmaf:2019, static single-Period/single-AdaptationSet structure, ProgramInformation Source/Copyright, SegmentTemplate+SegmentTimeline without startNumber, codecs and mimeType."},
 	{"Conformance", "Structured Apple HLS / DASH-IF compliance checklist derived from the live snapshot: pass, warn, fail, info, n/a or pending with evidence."},
 	{"LL-HLS", "Low-Latency HLS: HLS extension using partial segments (EXT-X-PART), preload hints and blocking playlist reload to reduce latency."},
 	{"LHLS", "Low-latency HLS legacy approach using chunked transfer and EXT-X-PREFETCH / X-Prefetch (Twitch/IVS, Kick)."},
@@ -329,8 +333,17 @@ func (m *Model) contextGlossaryTerms() []string {
 				if strings.HasPrefix(is.Code, "dash-spec-") {
 					terms = append([]string{"MPD validation", "DASH-IF IOP"}, terms...)
 				}
-				if is.Code == "hls-spec-interstitial" || is.Code == "hls-spec-preload" {
-					terms = append([]string{"Interstitials", "Preload Date Range", "HLS validation"}, terms...)
+				if is.Code == "hls-spec-interstitial" || is.Code == "hls-spec-preload" || is.Code == "interstitial-asset-list" || is.Code == "interstitial-preload" {
+					terms = append([]string{"Interstitials", "X-ASSET-LIST", "Preload Date Range", "HLS validation"}, terms...)
+				}
+				if is.Code == "dash-spec-hbbtv-profile" {
+					terms = append([]string{"HbbTV", "MPD validation"}, terms...)
+				}
+				if is.Code == "dash-spec-dvb-profile" {
+					terms = append([]string{"DVB-DASH", "MPD validation"}, terms...)
+				}
+				if is.Code == "dash-spec-cta-wave-profile" {
+					terms = append([]string{"CTA WAVE", "MPD validation"}, terms...)
 				}
 			case "keyframe-start", "part-independent":
 				terms = append([]string{"IDR", "keyframe"}, terms...)
