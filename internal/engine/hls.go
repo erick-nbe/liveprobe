@@ -23,43 +23,47 @@ import (
 
 // hlsAggregate gathers stream-level HLS/LL-HLS/LHLS features across variants.
 type hlsAggregate struct {
-	variants          int
-	parts             bool
-	blockingReload    bool
-	preloadHints      bool
-	prefetch          bool
-	prefetchTag       string
-	xPrefetch         bool
-	chunked           bool
-	fmp4              bool
-	ts                bool
-	aes128            bool
-	drm               bool
-	sampleAES         bool
-	iframe            bool
-	images            bool
-	steering          bool
-	steeringErr       string
-	steeringDetail    string
-	altAudio          bool
-	subtitles         bool
-	independent       bool
-	deltaUpdates      bool
-	interstitials     int
-	preloadDateRanges int
-	skipSegments      int
-	removedDateRanges int
-	renditionReport   bool
-	liveSet           bool
-	live              bool
-	partTarget        float64
-	holdBack          float64
-	partHoldBack      float64
-	targetDur         float64
-	unknownTags       map[string]bool
-	lastPDT           time.Time
-	lastPDTEnd        time.Time
-	sessionData       map[string]string
+	variants               int
+	parts                  bool
+	blockingReload         bool
+	preloadHints           bool
+	prefetch               bool
+	prefetchTag            string
+	xPrefetch              bool
+	chunked                bool
+	fmp4                   bool
+	ts                     bool
+	aes128                 bool
+	drm                    bool
+	sampleAES              bool
+	iframe                 bool
+	images                 bool
+	steering               bool
+	steeringErr            string
+	steeringDetail         string
+	altAudio               bool
+	subtitles              bool
+	independent            bool
+	deltaUpdates           bool
+	interstitials          int
+	preloadDateRanges      int
+	interstitialAssetLists int
+	interstitialAssets     int
+	interstitialPreloads   int
+	interstitialErrors     int
+	skipSegments           int
+	removedDateRanges      int
+	renditionReport        bool
+	liveSet                bool
+	live                   bool
+	partTarget             float64
+	holdBack               float64
+	partHoldBack           float64
+	targetDur              float64
+	unknownTags            map[string]bool
+	lastPDT                time.Time
+	lastPDTEnd             time.Time
+	sessionData            map[string]string
 }
 
 type hlsKeyEntry struct {
@@ -131,6 +135,21 @@ type hlsRunner struct {
 	seenFirst    int64
 	seenLast     int64
 	seenAny      bool
+
+	assetListCache     map[string]interstitialResourceState
+	preloadCache       map[string]interstitialResourceState
+	assetListCount     int
+	assetListAssets    int
+	preloadCount       int
+	interstitialErrors int
+}
+
+// interstitialResourceState caches the result of fetching an X-ASSET-LIST
+// JSON document or a Preload Date Range X-URI resource.
+type interstitialResourceState struct {
+	ok     bool
+	assets int
+	err    string
 }
 
 func (r *hlsRunner) currentURI() string {
@@ -962,6 +981,171 @@ func (e *Engine) fetchPlaylist(ctx context.Context, rawURL, rangeHdr string, tim
 	return e.fetcher.FetchManifest(cctx, rawURL, rangeHdr, nil)
 }
 
+func firstHLSViolationMessage(vs []hls.Violation) string {
+	if len(vs) == 0 {
+		return ""
+	}
+	s := vs[0].Code + ": " + vs[0].Message
+	if len(vs) > 1 {
+		s += fmt.Sprintf(" (+%d more)", len(vs)-1)
+	}
+	return s
+}
+
+func joinInterstitialIssues(issues []string) string {
+	if len(issues) == 0 {
+		return ""
+	}
+	s := issues[0]
+	if len(issues) > 1 {
+		s += fmt.Sprintf(" (+%d more)", len(issues)-1)
+	}
+	return s
+}
+
+func (r *hlsRunner) addInterstitialIssue(code, key, msg string) {
+	e := r.e
+	e.mu.Lock()
+	e.addIssueLocked(model.SevWarn, code, "", key, msg)
+	e.version++
+	e.mu.Unlock()
+}
+
+func (r *hlsRunner) fetchInterstitialAssetList(ctx context.Context, uri string) interstitialResourceState {
+	e := r.e
+	resp, err := e.fetchPlaylist(ctx, uri, "", e.cfg.PlaylistTimeout)
+	if err != nil {
+		if ctx.Err() != nil {
+			return interstitialResourceState{err: "cancelled"}
+		}
+		msg := fmt.Sprintf("interstitial asset list %s fetch failed: %s", shortStr(uri, 80), cleanNetErr(err))
+		r.addInterstitialIssue("interstitial-asset-list", uri, msg)
+		return interstitialResourceState{err: msg}
+	}
+	if resp == nil || len(resp.Body) == 0 {
+		msg := fmt.Sprintf("interstitial asset list %s returned an empty body", shortStr(uri, 80))
+		r.addInterstitialIssue("interstitial-asset-list", uri, msg)
+		return interstitialResourceState{err: msg}
+	}
+	list, issues := hls.ParseInterstitialAssetList(resp.Body)
+	if list == nil || len(issues) > 0 {
+		detail := joinInterstitialIssues(issues)
+		msg := fmt.Sprintf("interstitial asset list %s invalid: %s", shortStr(uri, 80), detail)
+		r.addInterstitialIssue("interstitial-asset-list", uri, msg)
+		return interstitialResourceState{err: detail}
+	}
+	return interstitialResourceState{ok: true, assets: len(list.Assets)}
+}
+
+func (r *hlsRunner) fetchInterstitialPreload(ctx context.Context, uri string) interstitialResourceState {
+	e := r.e
+	resp, err := e.fetchPlaylist(ctx, uri, "", e.cfg.PlaylistTimeout)
+	if err != nil {
+		if ctx.Err() != nil {
+			return interstitialResourceState{err: "cancelled"}
+		}
+		msg := fmt.Sprintf("preload resource %s fetch failed: %s", shortStr(uri, 80), cleanNetErr(err))
+		r.addInterstitialIssue("interstitial-preload", uri, msg)
+		return interstitialResourceState{err: msg}
+	}
+	if resp == nil || len(resp.Body) == 0 {
+		msg := fmt.Sprintf("preload resource %s returned an empty body", shortStr(uri, 80))
+		r.addInterstitialIssue("interstitial-preload", uri, msg)
+		return interstitialResourceState{err: msg}
+	}
+	trimmed := strings.TrimPrefix(strings.TrimSpace(string(resp.Body)), "\ufeff")
+	finalBase := uri
+	if resp.Meta != nil && resp.Meta.FinalURL != "" {
+		finalBase = resp.Meta.FinalURL
+	}
+	switch {
+	case strings.HasPrefix(trimmed, "#EXTM3U"):
+		if hls.IsMasterContent(trimmed) {
+			m, perr := hls.ParseMaster(trimmed, finalBase)
+			if perr != nil {
+				msg := fmt.Sprintf("preload resource %s playlist parse failed: %v", shortStr(uri, 80), perr)
+				r.addInterstitialIssue("interstitial-preload", uri, msg)
+				return interstitialResourceState{err: msg}
+			}
+			if vs := hls.ValidateMaster(m); len(vs) > 0 {
+				msg := fmt.Sprintf("preload resource %s playlist invalid: %s", shortStr(uri, 80), firstHLSViolationMessage(vs))
+				r.addInterstitialIssue("interstitial-preload", uri, msg)
+				return interstitialResourceState{err: msg}
+			}
+		} else {
+			pl, perr := hls.ParseMedia(trimmed, finalBase, nil)
+			if perr != nil {
+				msg := fmt.Sprintf("preload resource %s playlist parse failed: %v", shortStr(uri, 80), perr)
+				r.addInterstitialIssue("interstitial-preload", uri, msg)
+				return interstitialResourceState{err: msg}
+			}
+			if vs := hls.ValidateMedia(pl); len(vs) > 0 {
+				msg := fmt.Sprintf("preload resource %s playlist invalid: %s", shortStr(uri, 80), firstHLSViolationMessage(vs))
+				r.addInterstitialIssue("interstitial-preload", uri, msg)
+				return interstitialResourceState{err: msg}
+			}
+		}
+	case strings.HasPrefix(trimmed, "{"):
+		list, issues := hls.ParseInterstitialAssetList(resp.Body)
+		if list == nil || len(issues) > 0 {
+			msg := fmt.Sprintf("preload resource %s asset list invalid: %s", shortStr(uri, 80), joinInterstitialIssues(issues))
+			r.addInterstitialIssue("interstitial-preload", uri, msg)
+			return interstitialResourceState{err: msg}
+		}
+		return interstitialResourceState{ok: true, assets: len(list.Assets)}
+	}
+	return interstitialResourceState{ok: true}
+}
+
+func (r *hlsRunner) processInterstitials(ctx context.Context, pl *hls.MediaPlaylist, base string) {
+	if pl == nil || len(pl.DateRanges) == 0 {
+		return
+	}
+	if r.assetListCache == nil {
+		r.assetListCache = map[string]interstitialResourceState{}
+	}
+	if r.preloadCache == nil {
+		r.preloadCache = map[string]interstitialResourceState{}
+	}
+	for _, dr := range pl.DateRanges {
+		if in := dr.Interstitial; in != nil && strings.TrimSpace(in.AssetList) != "" {
+			uri := hls.Resolve(base, strings.TrimSpace(in.AssetList))
+			if uri == "" {
+				continue
+			}
+			if _, seen := r.assetListCache[uri]; !seen {
+				st := r.fetchInterstitialAssetList(ctx, uri)
+				r.assetListCache[uri] = st
+				if st.ok {
+					r.assetListCount++
+					r.assetListAssets += st.assets
+				} else {
+					r.interstitialErrors++
+				}
+			}
+		}
+		if strings.EqualFold(strings.TrimSpace(dr.Class), "com.apple.hls.preload") {
+			raw := strings.TrimSpace(dr.ClientAttrs["X-URI"])
+			if raw == "" {
+				continue
+			}
+			uri := hls.Resolve(base, raw)
+			if uri == "" {
+				continue
+			}
+			if _, seen := r.preloadCache[uri]; !seen {
+				st := r.fetchInterstitialPreload(ctx, uri)
+				r.preloadCache[uri] = st
+				if st.ok {
+					r.preloadCount++
+				} else {
+					r.interstitialErrors++
+				}
+			}
+		}
+	}
+}
+
 // playlistCoverage returns the logical Media Sequence Number window covered
 // by a parsed playlist. For delta updates the skipped prefix is part of the
 // covered window (restored from the previous playlist).
@@ -1137,6 +1321,7 @@ func addBlockingQuery(rawURL string, msn int64, part int, hasPart bool) string {
 func (r *hlsRunner) handlePlaylist(ctx context.Context, pl *hls.MediaPlaylist, raw string, meta *netx.Meta, base string, fetchedAt time.Time, fetchMs float64) {
 	e := r.e
 	r.notePlaylistCoverage(pl)
+	r.processInterstitials(ctx, pl, base)
 	r.refresh++
 	first := r.refresh == 1
 	live := pl.Live()
@@ -1818,6 +2003,18 @@ func (r *hlsRunner) updateAggregateLocked(pl *hls.MediaPlaylist, live bool, info
 	if preloadCount > 0 {
 		a.preloadDateRanges = preloadCount
 	}
+	if r.assetListCount > a.interstitialAssetLists {
+		a.interstitialAssetLists = r.assetListCount
+	}
+	if r.assetListAssets > a.interstitialAssets {
+		a.interstitialAssets = r.assetListAssets
+	}
+	if r.preloadCount > a.interstitialPreloads {
+		a.interstitialPreloads = r.preloadCount
+	}
+	if r.interstitialErrors > a.interstitialErrors {
+		a.interstitialErrors = r.interstitialErrors
+	}
 	if len(pl.Keys) > 0 {
 		for _, k := range pl.Keys {
 			method := strings.ToUpper(k.Method)
@@ -1968,7 +2165,18 @@ func (e *Engine) applyHLSFeaturesLocked() {
 		if a.preloadDateRanges > 0 {
 			det += fmt.Sprintf(" · %d preload tag(s)", a.preloadDateRanges)
 		}
-		e.setFeatureLocked("Interstitials", "yes", det)
+		if a.interstitialAssetLists > 0 {
+			det += fmt.Sprintf(" · %d asset list(s) · %d asset(s)", a.interstitialAssetLists, a.interstitialAssets)
+		}
+		if a.interstitialPreloads > 0 {
+			det += fmt.Sprintf(" · %d preload(s) fetched", a.interstitialPreloads)
+		}
+		status := "yes"
+		if a.interstitialErrors > 0 {
+			status = "warn"
+			det += fmt.Sprintf(" · %d fetch/validation error(s)", a.interstitialErrors)
+		}
+		e.setFeatureLocked("Interstitials", status, det)
 	}
 	if a.altAudio {
 		e.setFeatureLocked("Alternate audio", "yes", "EXT-X-MEDIA AUDIO renditions")
@@ -2047,7 +2255,8 @@ func (e *Engine) setHLSViolationsLocked(vid, prefix string, viols []hls.Violatio
 func (e *Engine) hlsSpecIssuesLocked() (warns, infos int) {
 	for _, is := range e.issues {
 		code := is.Code
-		if !(strings.HasPrefix(code, "hls-spec-") || code == "llhls-partinf" || code == "llhls-holdback" || code == "hls-holdback") {
+		if !(strings.HasPrefix(code, "hls-spec-") || code == "llhls-partinf" || code == "llhls-holdback" || code == "hls-holdback" ||
+			code == "interstitial-asset-list" || code == "interstitial-preload") {
 			continue
 		}
 		switch is.Severity {

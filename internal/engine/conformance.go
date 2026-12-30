@@ -226,7 +226,8 @@ func analyzeConformance(s model.Snapshot) model.ConformanceReport {
 			if is.Severity != model.SevWarn && is.Severity != model.SevError {
 				continue
 			}
-			if strings.HasPrefix(is.Code, "hls-spec-") || is.Code == "llhls-partinf" || is.Code == "llhls-holdback" || is.Code == "hls-holdback" {
+			if strings.HasPrefix(is.Code, "hls-spec-") || is.Code == "llhls-partinf" || is.Code == "llhls-holdback" || is.Code == "hls-holdback" ||
+				is.Code == "interstitial-asset-list" || is.Code == "interstitial-preload" {
 				structIssues = append(structIssues, is)
 			}
 		}
