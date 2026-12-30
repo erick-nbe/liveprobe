@@ -20,6 +20,15 @@ var glossaryEntries = []glossaryEntry{
 	{"HLS", "HTTP Live Streaming (RFC 8216/8216bis): Apple's segmented streaming protocol based on M3U8 playlists."},
 	{"HLS validation", "Structural RFC 8216bis checks applied to every multivariant and media playlist; findings surface as hls-spec-* issues and the hls.playlist-structure conformance check."},
 	{"MPD validation", "Structural ISO 23009-1 / DASH-IF checks applied to every parsed MPD; findings surface as dash-spec-* issues and the dash.mpd-structure conformance check."},
+	{"DASH descriptors", "DASH annotations parsed into the MPD model and validated: ProgramInformation, Accessibility, Viewpoint, Rating, Label/GroupLabel, ContentComponent, SubRepresentation, Subset and FramePacking."},
+	{"ProgramInformation", "DASH MPD metadata (lang, moreInformationURL, Title, Source, Copyright); multiple entries require @lang."},
+	{"ContentComponent", "DASH AdaptationSet child describing one media content component (id/lang/contentType/par/tag + accessibility/role/rating/viewpoint); id unique and must not repeat AdaptationSet @lang/@contentType/@par."},
+	{"SubRepresentation", "DASH element describing a lower-quality sub-representation inside a Representation (level, bandwidth, dependencyLevel, contentComponent, profiles and frame-packing descriptors)."},
+	{"Subset", "DASH Period element restricting active AdaptationSet combinations; @contains lists AdaptationSet ids and must be non-empty."},
+	{"Label", "DASH Label/GroupLabel element (id, lang, text) annotating AdaptationSets/Representations for selection UIs; same Label id stays on the same MPD level and GroupLabel ids are unique."},
+	{"FramePacking", "DASH descriptor signalling frame-packing/stereo arrangement (14496 23001-8 or 13818 URN with value 0-6 and matching codecs/mimeType)."},
+	{"Interstitials", "HLS EXT-X-DATERANGE class com.apple.hls.interstitial (RFC 8216bis Appendix D) scheduling alternate/ad content with X-ASSET-URI or X-ASSET-LIST, resume offset, snap/restrict, timeline hints and skip-control attributes."},
+	{"Preload Date Range", "HLS EXT-X-DATERANGE class com.apple.hls.preload (Appendix F) with X-URI, X-TARGET-ID, X-TARGET-CLASS and DURATION/END-DATE (no CUE/END-ON-NEXT) to preload an interstitial resource."},
 	{"EXT-X-TARGETDURATION", "HLS media playlist upper bound: every EXTINF rounded to the nearest integer must be <= it; required tag."},
 	{"EXT-X-SERVER-CONTROL", "HLS LL-HLS server capabilities: CAN-BLOCK-RELOAD, CAN-SKIP-UNTIL (>=6x target duration), CAN-SKIP-DATERANGES, HOLD-BACK (>=3x target duration) and PART-HOLD-BACK (>=2x part target)."},
 	{"EXT-X-START", "HLS tag with preferred playback start offset (TIME-OFFSET required, PRECISE=YES/NO); at most one per playlist."},
@@ -300,7 +309,7 @@ func (m *Model) contextGlossaryTerms() []string {
 	case tabPreview:
 		return []string{"preview", "thumbnail_tile", "sprite", "tile", "Half-block", "Truecolor", "JPEG", "LCEVC"}
 	case tabManifest:
-		return []string{"MPD", "MPD Patch", "xlink", "ContentSteering", "SegmentTemplate", "SegmentTimeline", "SegmentBase", "sidx", "EventStream", "EXT-X-KEY", "EXT-X-MAP", "EXT-X-PART", "EXT-X-DEFINE", "LL-HLS", "LHLS"}
+		return []string{"MPD", "MPD Patch", "xlink", "ContentSteering", "SegmentTemplate", "SegmentTimeline", "SegmentBase", "sidx", "EventStream", "EXT-X-KEY", "EXT-X-MAP", "EXT-X-PART", "EXT-X-DEFINE", "LL-HLS", "LHLS", "DASH descriptors", "Interstitials", "Preload Date Range", "Label", "Subset"}
 	case tabConformance:
 		return []string{"Conformance", "HLS validation", "MPD validation", "RFC 8216bis", "DASH-IF IOP", "HLS", "DASH", "ABR", "Health", "LCEVC", "ContentSteering", "CENC"}
 	case tabIssues:
@@ -319,6 +328,9 @@ func (m *Model) contextGlossaryTerms() []string {
 				}
 				if strings.HasPrefix(is.Code, "dash-spec-") {
 					terms = append([]string{"MPD validation", "DASH-IF IOP"}, terms...)
+				}
+				if is.Code == "hls-spec-interstitial" || is.Code == "hls-spec-preload" {
+					terms = append([]string{"Interstitials", "Preload Date Range", "HLS validation"}, terms...)
 				}
 			case "keyframe-start", "part-independent":
 				terms = append([]string{"IDR", "keyframe"}, terms...)
