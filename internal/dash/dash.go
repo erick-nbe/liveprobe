@@ -169,6 +169,72 @@ type rawPatchLocation struct {
 	TTL             string `xml:"ttl,attr"`
 }
 
+// Descriptor is a generic DASH descriptor (Accessibility, Viewpoint, Rating,
+// FramePacking, EssentialProperty, SupplementalProperty, AudioChannelConfiguration).
+type Descriptor struct {
+	ID          string `json:"id,omitempty"`
+	SchemeIDURI string `json:"scheme_id_uri"`
+	Value       string `json:"value,omitempty"`
+}
+
+// Label is a DASH Label or GroupLabel text annotation.
+type Label struct {
+	ID    string `json:"id,omitempty"`
+	Lang  string `json:"lang,omitempty"`
+	Text  string `json:"text"`
+	Group bool   `json:"group,omitempty"`
+}
+
+// ContentComponent describes a media content component within an AdaptationSet.
+type ContentComponent struct {
+	ID            string       `json:"id,omitempty"`
+	Lang          string       `json:"lang,omitempty"`
+	ContentType   string       `json:"content_type,omitempty"`
+	Par           string       `json:"par,omitempty"`
+	Tag           string       `json:"tag,omitempty"`
+	Accessibility []Descriptor `json:"accessibility,omitempty"`
+	Roles         []Descriptor `json:"roles,omitempty"`
+	Ratings       []Descriptor `json:"ratings,omitempty"`
+	Viewpoints    []Descriptor `json:"viewpoints,omitempty"`
+}
+
+// SubRepresentation describes a lower-quality sub-representation of a Representation.
+type SubRepresentation struct {
+	Level               int                 `json:"level,omitempty"`
+	DependencyLevel     []int               `json:"dependency_level,omitempty"`
+	Bandwidth           int                 `json:"bandwidth,omitempty"`
+	ContentComponent    []string            `json:"content_component,omitempty"`
+	Profiles            string              `json:"profiles,omitempty"`
+	Codecs              string              `json:"codecs,omitempty"`
+	MimeType            string              `json:"mime_type,omitempty"`
+	Width               int                 `json:"width,omitempty"`
+	Height              int                 `json:"height,omitempty"`
+	FrameRate           float64             `json:"frame_rate,omitempty"`
+	SAR                 string              `json:"sar,omitempty"`
+	AudioSamplingRate   int                 `json:"audio_sampling_rate,omitempty"`
+	ScanType            string              `json:"scan_type,omitempty"`
+	FramePacking        []Descriptor        `json:"frame_packing,omitempty"`
+	AudioChannelConfigs []Descriptor        `json:"audio_channel_configs,omitempty"`
+	EssentialProperties []Descriptor        `json:"essential_properties,omitempty"`
+	SupplementalProps   []Descriptor        `json:"supplemental_properties,omitempty"`
+	ContentProtections  []ContentProtection `json:"content_protections,omitempty"`
+}
+
+// Subset restricts the combination of active Adaptation Sets in a Period.
+type Subset struct {
+	ID       string `json:"id,omitempty"`
+	Contains []int  `json:"contains,omitempty"`
+}
+
+// ProgramInformation holds MPD-level descriptive program metadata.
+type ProgramInformation struct {
+	Lang               string `json:"lang,omitempty"`
+	MoreInformationURL string `json:"more_information_url,omitempty"`
+	Title              string `json:"title,omitempty"`
+	Source             string `json:"source,omitempty"`
+	Copyright          string `json:"copyright,omitempty"`
+}
+
 // Period is an MPD Period.
 type Period struct {
 	Index         int
@@ -180,50 +246,62 @@ type Period struct {
 	XLinkHref     string
 	XLinkActuate  string
 	XLinkResolved bool
+	Subsets       []Subset
 }
 
 // Representation is a fully resolved DASH representation.
 type Representation struct {
-	ID              string
-	PeriodID        string
-	PeriodIndex     int
-	PeriodStart     float64
-	PeriodDuration  float64
-	PeriodHasDur    bool
-	Kind            string // video, audio, subtitle, text, image, unknown
-	ContentType     string
-	MimeType        string
-	Codecs          string
-	Lang            string
-	Role            string
-	AdaptationID    string
-	Bandwidth       int
-	AvgBandwidth    int
-	Width           int
-	Height          int
-	FrameRate       float64
-	FrameRateStr    string
-	SAR             string
-	SampleRate      int
-	Channels        int
-	QualityRanking  int
-	ScanType        string
-	BaseURL         string
-	BaseURLs        []string
-	QueryParams     map[string]string
-	ServiceLocation string
-	SegmentKind     string // template, list, base, single, none
-	Template        *SegmentTemplate
-	List            *SegmentList
-	Base            *SegmentBase
-	InitURL         string
-	InitRange       string
-	DRM             []string
-	ContentProt     []ContentProtection
-	Resync          []Resync
-	InbandEvents    []InbandEventStream
-	ThumbnailTile   string
-	Encrypted       bool
+	ID                     string
+	PeriodID               string
+	PeriodIndex            int
+	PeriodStart            float64
+	PeriodDuration         float64
+	PeriodHasDur           bool
+	Kind                   string // video, audio, subtitle, text, image, unknown
+	ContentType            string
+	MimeType               string
+	Codecs                 string
+	Lang                   string
+	Role                   string
+	Roles                  []Descriptor
+	Accessibility          []Descriptor
+	Viewpoints             []Descriptor
+	Ratings                []Descriptor
+	Labels                 []Label
+	FramePacking           []Descriptor
+	EssentialProperties    []Descriptor
+	SupplementalProperties []Descriptor
+	AudioChannelConfigs    []Descriptor
+	ContentComponents      []ContentComponent
+	SubRepresentations     []SubRepresentation
+	AdaptationID           string
+	Bandwidth              int
+	AvgBandwidth           int
+	Width                  int
+	Height                 int
+	FrameRate              float64
+	FrameRateStr           string
+	SAR                    string
+	SampleRate             int
+	Channels               int
+	QualityRanking         int
+	ScanType               string
+	BaseURL                string
+	BaseURLs               []string
+	QueryParams            map[string]string
+	ServiceLocation        string
+	SegmentKind            string // template, list, base, single, none
+	Template               *SegmentTemplate
+	List                   *SegmentList
+	Base                   *SegmentBase
+	InitURL                string
+	InitRange              string
+	DRM                    []string
+	ContentProt            []ContentProtection
+	Resync                 []Resync
+	InbandEvents           []InbandEventStream
+	ThumbnailTile          string
+	Encrypted              bool
 }
 
 // MPD is the resolved MPD document.
@@ -254,6 +332,7 @@ type MPD struct {
 	PsshCount               int
 	EventStreams            []EventStream
 	InbandEventStreams      []InbandEventStream
+	ProgramInfo             []ProgramInformation
 	ContentSteering         *ContentSteering
 	ServiceLocations        []string
 	SelectedServiceLocation string
@@ -414,6 +493,7 @@ type rawMPD struct {
 	PatchLocations             []rawPatchLocation      `xml:"PatchLocation"`
 	Locations                  []string                `xml:"Location"`
 	Periods                    []rawPeriod             `xml:"Period"`
+	ProgramInformations        []rawProgramInformation `xml:"ProgramInformation"`
 	UTCTimings                 []rawUTCTiming          `xml:"UTCTiming"`
 	ServiceDescriptions        []rawServiceDescription `xml:"ServiceDescription"`
 	EventStreams               []rawEventStream        `xml:"EventStream"`
@@ -514,45 +594,116 @@ type rawAudioChannelConfiguration struct {
 }
 
 type rawDescriptor struct {
+	ID          string `xml:"id,attr"`
 	SchemeIDURI string `xml:"schemeIdUri,attr"`
 	Value       string `xml:"value,attr"`
 }
 
+type rawLabel struct {
+	ID   string `xml:"id,attr"`
+	Lang string `xml:"lang,attr"`
+	Text string `xml:",chardata"`
+}
+
+type rawContentComponent struct {
+	ID            string          `xml:"id,attr"`
+	Lang          string          `xml:"lang,attr"`
+	ContentType   string          `xml:"contentType,attr"`
+	Par           string          `xml:"par,attr"`
+	Tag           string          `xml:"tag,attr"`
+	Accessibility []rawDescriptor `xml:"Accessibility"`
+	Roles         []rawDescriptor `xml:"Role"`
+	Ratings       []rawDescriptor `xml:"Rating"`
+	Viewpoints    []rawDescriptor `xml:"Viewpoint"`
+}
+
+type rawSubRepresentation struct {
+	Level                  string                 `xml:"level,attr"`
+	DependencyLevel        string                 `xml:"dependencyLevel,attr"`
+	Bandwidth              string                 `xml:"bandwidth,attr"`
+	ContentComponent       string                 `xml:"contentComponent,attr"`
+	Profiles               string                 `xml:"profiles,attr"`
+	Codecs                 string                 `xml:"codecs,attr"`
+	MimeType               string                 `xml:"mimeType,attr"`
+	Width                  string                 `xml:"width,attr"`
+	Height                 string                 `xml:"height,attr"`
+	FrameRate              string                 `xml:"frameRate,attr"`
+	SAR                    string                 `xml:"sar,attr"`
+	AudioSamplingRate      string                 `xml:"audioSamplingRate,attr"`
+	ScanType               string                 `xml:"scanType,attr"`
+	FramePacking           []rawDescriptor        `xml:"FramePacking"`
+	AudioChannelConfigs    []rawDescriptor        `xml:"AudioChannelConfiguration"`
+	EssentialProperties    []rawDescriptor        `xml:"EssentialProperty"`
+	SupplementalProperties []rawDescriptor        `xml:"SupplementalProperty"`
+	ContentProtections     []rawContentProtection `xml:"ContentProtection"`
+}
+
+type rawSubset struct {
+	ID       string `xml:"id,attr"`
+	Contains string `xml:"contains,attr"`
+}
+
+type rawProgramInformation struct {
+	Lang               string `xml:"lang,attr"`
+	MoreInformationURL string `xml:"moreInformationURL,attr"`
+	Title              string `xml:"Title"`
+	Source             string `xml:"Source"`
+	Copyright          string `xml:"Copyright"`
+}
+
 type rawAdaptationSet struct {
-	ID                     string                         `xml:"id,attr"`
-	Href                   string                         `xml:"http://www.w3.org/1999/xlink href,attr"`
-	Actuate                string                         `xml:"http://www.w3.org/1999/xlink actuate,attr"`
-	XLinkType              string                         `xml:"http://www.w3.org/1999/xlink type,attr"`
-	ContentType            string                         `xml:"contentType,attr"`
-	MimeType               string                         `xml:"mimeType,attr"`
-	Codecs                 string                         `xml:"codecs,attr"`
-	Lang                   string                         `xml:"lang,attr"`
-	Width                  string                         `xml:"width,attr"`
-	Height                 string                         `xml:"height,attr"`
-	MaxWidth               string                         `xml:"maxWidth,attr"`
-	MaxHeight              string                         `xml:"maxHeight,attr"`
-	FrameRate              string                         `xml:"frameRate,attr"`
-	SAR                    string                         `xml:"sar,attr"`
-	AudioSamplingRate      string                         `xml:"audioSamplingRate,attr"`
-	SegmentAlignment       string                         `xml:"segmentAlignment,attr"`
-	StartWithSAP           string                         `xml:"startWithSAP,attr"`
-	BitstreamSwitching     string                         `xml:"bitstreamSwitching,attr"`
-	BaseURLs               []rawBaseURL                   `xml:"BaseURL"`
-	SegmentTemplate        *rawSegmentTemplate            `xml:"SegmentTemplate"`
-	SegmentList            *rawSegmentList                `xml:"SegmentList"`
-	SegmentBase            *rawSegmentBase                `xml:"SegmentBase"`
-	Representations        []rawRepresentation            `xml:"Representation"`
-	ContentProtections     []rawContentProtection         `xml:"ContentProtection"`
-	AudioChannelConfigs    []rawAudioChannelConfiguration `xml:"AudioChannelConfiguration"`
-	Roles                  []rawDescriptor                `xml:"Role"`
-	EssentialProperties    []rawDescriptor                `xml:"EssentialProperty"`
-	SupplementalProperties []rawDescriptor                `xml:"SupplementalProperty"`
-	Resyncs                []rawResync                    `xml:"Resync"`
-	InbandEventStreams     []rawInbandEventStream         `xml:"InbandEventStream"`
+	ID                      string                         `xml:"id,attr"`
+	Profiles                string                         `xml:"profiles,attr"`
+	Par                     string                         `xml:"par,attr"`
+	MinWidth                string                         `xml:"minWidth,attr"`
+	MaxWidth                string                         `xml:"maxWidth,attr"`
+	MinHeight               string                         `xml:"minHeight,attr"`
+	MaxHeight               string                         `xml:"maxHeight,attr"`
+	MinFrameRate            string                         `xml:"minFrameRate,attr"`
+	MaxFrameRate            string                         `xml:"maxFrameRate,attr"`
+	MinBandwidth            string                         `xml:"minBandwidth,attr"`
+	MaxBandwidth            string                         `xml:"maxBandwidth,attr"`
+	SubsegmentAlignment     string                         `xml:"subsegmentAlignment,attr"`
+	SubsegmentStartsWithSAP string                         `xml:"subsegmentStartsWithSAP,attr"`
+	Href                    string                         `xml:"http://www.w3.org/1999/xlink href,attr"`
+	Actuate                 string                         `xml:"http://www.w3.org/1999/xlink actuate,attr"`
+	XLinkType               string                         `xml:"http://www.w3.org/1999/xlink type,attr"`
+	ContentType             string                         `xml:"contentType,attr"`
+	MimeType                string                         `xml:"mimeType,attr"`
+	Codecs                  string                         `xml:"codecs,attr"`
+	Lang                    string                         `xml:"lang,attr"`
+	Width                   string                         `xml:"width,attr"`
+	Height                  string                         `xml:"height,attr"`
+	FrameRate               string                         `xml:"frameRate,attr"`
+	SAR                     string                         `xml:"sar,attr"`
+	AudioSamplingRate       string                         `xml:"audioSamplingRate,attr"`
+	SegmentAlignment        string                         `xml:"segmentAlignment,attr"`
+	StartWithSAP            string                         `xml:"startWithSAP,attr"`
+	BitstreamSwitching      string                         `xml:"bitstreamSwitching,attr"`
+	BaseURLs                []rawBaseURL                   `xml:"BaseURL"`
+	SegmentTemplate         *rawSegmentTemplate            `xml:"SegmentTemplate"`
+	SegmentList             *rawSegmentList                `xml:"SegmentList"`
+	SegmentBase             *rawSegmentBase                `xml:"SegmentBase"`
+	Representations         []rawRepresentation            `xml:"Representation"`
+	ContentProtections      []rawContentProtection         `xml:"ContentProtection"`
+	AudioChannelConfigs     []rawAudioChannelConfiguration `xml:"AudioChannelConfiguration"`
+	Roles                   []rawDescriptor                `xml:"Role"`
+	Accessibility           []rawDescriptor                `xml:"Accessibility"`
+	Viewpoints              []rawDescriptor                `xml:"Viewpoint"`
+	Ratings                 []rawDescriptor                `xml:"Rating"`
+	Labels                  []rawLabel                     `xml:"Label"`
+	GroupLabels             []rawLabel                     `xml:"GroupLabel"`
+	FramePacking            []rawDescriptor                `xml:"FramePacking"`
+	ContentComponents       []rawContentComponent          `xml:"ContentComponent"`
+	EssentialProperties     []rawDescriptor                `xml:"EssentialProperty"`
+	SupplementalProperties  []rawDescriptor                `xml:"SupplementalProperty"`
+	Resyncs                 []rawResync                    `xml:"Resync"`
+	InbandEventStreams      []rawInbandEventStream         `xml:"InbandEventStream"`
 }
 
 type rawRepresentation struct {
 	ID                     string                         `xml:"id,attr"`
+	Profiles               string                         `xml:"profiles,attr"`
 	Href                   string                         `xml:"http://www.w3.org/1999/xlink href,attr"`
 	Actuate                string                         `xml:"http://www.w3.org/1999/xlink actuate,attr"`
 	XLinkType              string                         `xml:"http://www.w3.org/1999/xlink type,attr"`
@@ -575,6 +726,13 @@ type rawRepresentation struct {
 	ContentProtections     []rawContentProtection         `xml:"ContentProtection"`
 	AudioChannelConfigs    []rawAudioChannelConfiguration `xml:"AudioChannelConfiguration"`
 	Roles                  []rawDescriptor                `xml:"Role"`
+	Accessibility          []rawDescriptor                `xml:"Accessibility"`
+	Viewpoints             []rawDescriptor                `xml:"Viewpoint"`
+	Ratings                []rawDescriptor                `xml:"Rating"`
+	Labels                 []rawLabel                     `xml:"Label"`
+	GroupLabels            []rawLabel                     `xml:"GroupLabel"`
+	FramePacking           []rawDescriptor                `xml:"FramePacking"`
+	SubRepresentations     []rawSubRepresentation         `xml:"SubRepresentation"`
 	EssentialProperties    []rawDescriptor                `xml:"EssentialProperty"`
 	SupplementalProperties []rawDescriptor                `xml:"SupplementalProperty"`
 	Resyncs                []rawResync                    `xml:"Resync"`
@@ -591,6 +749,7 @@ type rawPeriod struct {
 	SegmentBase     *rawSegmentBase     `xml:"SegmentBase"`
 	AdaptationSets  []rawAdaptationSet  `xml:"AdaptationSet"`
 	EventStreams    []rawEventStream    `xml:"EventStream"`
+	Subsets         []rawSubset         `xml:"Subset"`
 	Href            string              `xml:"http://www.w3.org/1999/xlink href,attr"`
 	Actuate         string              `xml:"http://www.w3.org/1999/xlink actuate,attr"`
 	XLinkType       string              `xml:"http://www.w3.org/1999/xlink type,attr"`
@@ -637,6 +796,9 @@ func (r *rawMPD) resolveXLinks(docURL string, opts ParseOptions, depth int) {
 			}
 			if len(local.BaseURLs) > 0 {
 				remote.BaseURLs = append(append([]rawBaseURL(nil), local.BaseURLs...), remote.BaseURLs...)
+			}
+			if len(remote.Subsets) == 0 {
+				remote.Subsets = local.Subsets
 			}
 			remote.xlinkResolved = true
 			remote.xlinkHref = info.Href
@@ -947,6 +1109,36 @@ func inheritAdaptationSet(local, remote *rawAdaptationSet) {
 	if len(remote.Roles) == 0 {
 		remote.Roles = local.Roles
 	}
+	if len(remote.Accessibility) == 0 {
+		remote.Accessibility = local.Accessibility
+	}
+	if len(remote.Viewpoints) == 0 {
+		remote.Viewpoints = local.Viewpoints
+	}
+	if len(remote.Ratings) == 0 {
+		remote.Ratings = local.Ratings
+	}
+	if len(remote.Labels) == 0 {
+		remote.Labels = local.Labels
+	}
+	if len(remote.GroupLabels) == 0 {
+		remote.GroupLabels = local.GroupLabels
+	}
+	if len(remote.FramePacking) == 0 {
+		remote.FramePacking = local.FramePacking
+	}
+	if len(remote.ContentComponents) == 0 {
+		remote.ContentComponents = local.ContentComponents
+	}
+	if len(remote.EssentialProperties) == 0 {
+		remote.EssentialProperties = local.EssentialProperties
+	}
+	if len(remote.SupplementalProperties) == 0 {
+		remote.SupplementalProperties = local.SupplementalProperties
+	}
+	if remote.Profiles == "" {
+		remote.Profiles = local.Profiles
+	}
 	if len(remote.ContentProtections) == 0 {
 		remote.ContentProtections = local.ContentProtections
 	}
@@ -1000,6 +1192,39 @@ func inheritRepresentation(local, remote *rawRepresentation) {
 	}
 	if len(local.BaseURLs) > 0 {
 		remote.BaseURLs = append(append([]rawBaseURL(nil), local.BaseURLs...), remote.BaseURLs...)
+	}
+	if len(remote.Roles) == 0 {
+		remote.Roles = local.Roles
+	}
+	if len(remote.Accessibility) == 0 {
+		remote.Accessibility = local.Accessibility
+	}
+	if len(remote.Viewpoints) == 0 {
+		remote.Viewpoints = local.Viewpoints
+	}
+	if len(remote.Ratings) == 0 {
+		remote.Ratings = local.Ratings
+	}
+	if len(remote.Labels) == 0 {
+		remote.Labels = local.Labels
+	}
+	if len(remote.GroupLabels) == 0 {
+		remote.GroupLabels = local.GroupLabels
+	}
+	if len(remote.FramePacking) == 0 {
+		remote.FramePacking = local.FramePacking
+	}
+	if len(remote.SubRepresentations) == 0 {
+		remote.SubRepresentations = local.SubRepresentations
+	}
+	if len(remote.EssentialProperties) == 0 {
+		remote.EssentialProperties = local.EssentialProperties
+	}
+	if len(remote.SupplementalProperties) == 0 {
+		remote.SupplementalProperties = local.SupplementalProperties
+	}
+	if remote.Profiles == "" {
+		remote.Profiles = local.Profiles
 	}
 	if len(remote.ContentProtections) == 0 {
 		remote.ContentProtections = local.ContentProtections
@@ -1093,6 +1318,12 @@ func ParseWithOptions(data []byte, docURL string, opts ParseOptions) (*MPD, erro
 		}
 	}
 	m := &MPD{Raw: string(data), DocURL: docURL, ID: strings.TrimSpace(raw.ID), Type: strings.ToLower(raw.Type), ServiceLocations: serviceLocations, SelectedServiceLocation: selectedLoc}
+	for _, pi := range raw.ProgramInformations {
+		m.ProgramInfo = append(m.ProgramInfo, ProgramInformation{
+			Lang: strings.TrimSpace(pi.Lang), MoreInformationURL: strings.TrimSpace(pi.MoreInformationURL),
+			Title: strings.TrimSpace(pi.Title), Source: strings.TrimSpace(pi.Source), Copyright: strings.TrimSpace(pi.Copyright),
+		})
+	}
 	if m.Type == "" {
 		m.Type = "static"
 	}
@@ -1188,6 +1419,11 @@ func ParseWithOptions(data []byte, docURL string, opts ParseOptions) (*MPD, erro
 		periods[0].HasDuration = true
 	}
 	for i := range periods {
+		for _, rs := range raw.Periods[i].Subsets {
+			periods[i].Subsets = append(periods[i].Subsets, Subset{ID: strings.TrimSpace(rs.ID), Contains: parseUIntVector(rs.Contains)})
+		}
+	}
+	for i := range periods {
 		periods[i].XLinkHref = raw.Periods[i].xlinkHref
 		periods[i].XLinkActuate = raw.Periods[i].xlinkActuate
 		periods[i].XLinkResolved = raw.Periods[i].xlinkResolved
@@ -1223,6 +1459,16 @@ func ParseWithOptions(data []byte, docURL string, opts ParseOptions) (*MPD, erro
 			}
 			ach := parseChannelConfig(ra.AudioChannelConfigs)
 			aRole := parseRole(ra.Roles)
+			aRoles := convertDescriptors(ra.Roles)
+			aAccess := convertDescriptors(ra.Accessibility)
+			aViews := convertDescriptors(ra.Viewpoints)
+			aRatings := convertDescriptors(ra.Ratings)
+			aFramePack := convertDescriptors(ra.FramePacking)
+			aEssential := convertDescriptors(ra.EssentialProperties)
+			aSupplemental := convertDescriptors(ra.SupplementalProperties)
+			aAudioCfg := convertAudioChannelConfigs(ra.AudioChannelConfigs)
+			aLabels := append(convertLabels(ra.Labels, false), convertLabels(ra.GroupLabels, true)...)
+			aContentComponents := convertContentComponents(ra.ContentComponents)
 			aFrameRate := ParseFrameRate(ra.FrameRate)
 			aFPSStr := strings.TrimSpace(ra.FrameRate)
 			if len(ra.Representations) == 0 {
@@ -1244,6 +1490,17 @@ func ParseWithOptions(data []byte, docURL string, opts ParseOptions) (*MPD, erro
 					SampleRate:   atoi(rr.AudioSamplingRate), QualityRanking: atoi(rr.QualityRanking),
 					ScanType: rr.ScanType, ContentType: ct,
 				}
+				rep.Roles = mergeDescriptors(aRoles, convertDescriptors(rr.Roles))
+				rep.Accessibility = mergeDescriptors(aAccess, convertDescriptors(rr.Accessibility))
+				rep.Viewpoints = mergeDescriptors(aViews, convertDescriptors(rr.Viewpoints))
+				rep.Ratings = mergeDescriptors(aRatings, convertDescriptors(rr.Ratings))
+				rep.FramePacking = mergeDescriptors(aFramePack, convertDescriptors(rr.FramePacking))
+				rep.EssentialProperties = mergeDescriptors(aEssential, convertDescriptors(rr.EssentialProperties))
+				rep.SupplementalProperties = mergeDescriptors(aSupplemental, convertDescriptors(rr.SupplementalProperties))
+				rep.AudioChannelConfigs = mergeDescriptors(aAudioCfg, convertAudioChannelConfigs(rr.AudioChannelConfigs))
+				rep.Labels = append(append([]Label(nil), aLabels...), append(convertLabels(rr.Labels, false), convertLabels(rr.GroupLabels, true)...)...)
+				rep.ContentComponents = append([]ContentComponent(nil), aContentComponents...)
+				rep.SubRepresentations = convertSubRepresentations(rr.SubRepresentations, m)
 				rep.FrameRate = ParseFrameRate(rr.FrameRate)
 				if rep.FrameRate == 0 {
 					rep.FrameRate = aFrameRate
@@ -1580,6 +1837,107 @@ func parseChannelConfig(cfgs []rawAudioChannelConfiguration) int {
 		}
 	}
 	return 0
+}
+
+func convertAudioChannelConfigs(list []rawAudioChannelConfiguration) []Descriptor {
+	if len(list) == 0 {
+		return nil
+	}
+	out := make([]Descriptor, 0, len(list))
+	for _, d := range list {
+		out = append(out, Descriptor{SchemeIDURI: strings.TrimSpace(d.SchemeIDURI), Value: d.Value})
+	}
+	return out
+}
+
+func convertDescriptors(list []rawDescriptor) []Descriptor {
+	if len(list) == 0 {
+		return nil
+	}
+	out := make([]Descriptor, 0, len(list))
+	for _, d := range list {
+		out = append(out, Descriptor{ID: strings.TrimSpace(d.ID), SchemeIDURI: strings.TrimSpace(d.SchemeIDURI), Value: d.Value})
+	}
+	return out
+}
+
+func mergeDescriptors(a, b []Descriptor) []Descriptor {
+	if len(a) == 0 && len(b) == 0 {
+		return nil
+	}
+	out := make([]Descriptor, 0, len(a)+len(b))
+	out = append(out, a...)
+	out = append(out, b...)
+	return out
+}
+
+func convertLabels(list []rawLabel, group bool) []Label {
+	if len(list) == 0 {
+		return nil
+	}
+	out := make([]Label, 0, len(list))
+	for _, l := range list {
+		out = append(out, Label{ID: strings.TrimSpace(l.ID), Lang: strings.TrimSpace(l.Lang), Text: strings.TrimSpace(l.Text), Group: group})
+	}
+	return out
+}
+
+func convertContentComponents(list []rawContentComponent) []ContentComponent {
+	if len(list) == 0 {
+		return nil
+	}
+	out := make([]ContentComponent, 0, len(list))
+	for _, cc := range list {
+		out = append(out, ContentComponent{
+			ID: strings.TrimSpace(cc.ID), Lang: strings.TrimSpace(cc.Lang),
+			ContentType: strings.TrimSpace(cc.ContentType), Par: strings.TrimSpace(cc.Par), Tag: strings.TrimSpace(cc.Tag),
+			Accessibility: convertDescriptors(cc.Accessibility), Roles: convertDescriptors(cc.Roles),
+			Ratings: convertDescriptors(cc.Ratings), Viewpoints: convertDescriptors(cc.Viewpoints),
+		})
+	}
+	return out
+}
+
+func parseUIntVector(s string) []int {
+	fields := strings.Fields(s)
+	if len(fields) == 0 {
+		return nil
+	}
+	out := make([]int, 0, len(fields))
+	for _, f := range fields {
+		if n, err := strconv.ParseUint(f, 10, 64); err == nil {
+			out = append(out, int(n))
+		}
+	}
+	return out
+}
+
+func convertSubRepresentations(list []rawSubRepresentation, m *MPD) []SubRepresentation {
+	if len(list) == 0 {
+		return nil
+	}
+	out := make([]SubRepresentation, 0, len(list))
+	for _, sr := range list {
+		ccTokens := strings.Fields(sr.ContentComponent)
+		var cc []string
+		if len(ccTokens) > 0 {
+			cc = append(cc, ccTokens...)
+		}
+		cp := convertContentProtection(sr.ContentProtections, m)
+		out = append(out, SubRepresentation{
+			Level: atoi(sr.Level), DependencyLevel: parseUIntVector(sr.DependencyLevel),
+			Bandwidth: atoi(sr.Bandwidth), ContentComponent: cc,
+			Profiles: strings.TrimSpace(sr.Profiles), Codecs: strings.TrimSpace(sr.Codecs),
+			MimeType: strings.TrimSpace(sr.MimeType), Width: atoi(sr.Width), Height: atoi(sr.Height),
+			FrameRate: ParseFrameRate(sr.FrameRate), SAR: strings.TrimSpace(sr.SAR),
+			AudioSamplingRate: atoi(sr.AudioSamplingRate), ScanType: strings.TrimSpace(sr.ScanType),
+			FramePacking: convertDescriptors(sr.FramePacking), AudioChannelConfigs: convertDescriptors(sr.AudioChannelConfigs),
+			EssentialProperties: convertDescriptors(sr.EssentialProperties),
+			SupplementalProps:   convertDescriptors(sr.SupplementalProperties),
+			ContentProtections:  cp,
+		})
+	}
+	return out
 }
 
 func parseRole(roles []rawDescriptor) string {

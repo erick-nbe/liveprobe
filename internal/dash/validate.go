@@ -52,23 +52,76 @@ func (c *vcollector) violations() []Violation {
 }
 
 type valMPD struct {
-	Type                       string              `xml:"type,attr"`
-	ID                         string              `xml:"id,attr"`
-	Profiles                   string              `xml:"profiles,attr"`
-	MinBufferTime              string              `xml:"minBufferTime,attr"`
-	MediaPresentationDuration  string              `xml:"mediaPresentationDuration,attr"`
-	AvailabilityStartTime      string              `xml:"availabilityStartTime,attr"`
-	PublishTime                string              `xml:"publishTime,attr"`
-	MinimumUpdatePeriod        string              `xml:"minimumUpdatePeriod,attr"`
-	TimeShiftBufferDepth       string              `xml:"timeShiftBufferDepth,attr"`
-	SuggestedPresentationDelay string              `xml:"suggestedPresentationDelay,attr"`
-	MaxSegmentDuration         string              `xml:"maxSegmentDuration,attr"`
-	SupplementalProperties     []valDescriptor     `xml:"SupplementalProperty"`
-	UTCTimings                 []valUTCTiming      `xml:"UTCTiming"`
-	ContentSteering            *valContentSteering `xml:"ContentSteering"`
-	PatchLocations             []valPatchLocation  `xml:"PatchLocation"`
-	EventStreams               []valEventStream    `xml:"EventStream"`
-	Periods                    []valPeriod         `xml:"Period"`
+	Type                       string                  `xml:"type,attr"`
+	ID                         string                  `xml:"id,attr"`
+	Profiles                   string                  `xml:"profiles,attr"`
+	MinBufferTime              string                  `xml:"minBufferTime,attr"`
+	MediaPresentationDuration  string                  `xml:"mediaPresentationDuration,attr"`
+	AvailabilityStartTime      string                  `xml:"availabilityStartTime,attr"`
+	PublishTime                string                  `xml:"publishTime,attr"`
+	MinimumUpdatePeriod        string                  `xml:"minimumUpdatePeriod,attr"`
+	TimeShiftBufferDepth       string                  `xml:"timeShiftBufferDepth,attr"`
+	SuggestedPresentationDelay string                  `xml:"suggestedPresentationDelay,attr"`
+	MaxSegmentDuration         string                  `xml:"maxSegmentDuration,attr"`
+	SupplementalProperties     []valDescriptor         `xml:"SupplementalProperty"`
+	UTCTimings                 []valUTCTiming          `xml:"UTCTiming"`
+	ContentSteering            *valContentSteering     `xml:"ContentSteering"`
+	PatchLocations             []valPatchLocation      `xml:"PatchLocation"`
+	EventStreams               []valEventStream        `xml:"EventStream"`
+	ProgramInformations        []valProgramInformation `xml:"ProgramInformation"`
+	Periods                    []valPeriod             `xml:"Period"`
+}
+
+type valProgramInformation struct {
+	Lang               string `xml:"lang,attr"`
+	MoreInformationURL string `xml:"moreInformationURL,attr"`
+	Title              string `xml:"Title"`
+	Source             string `xml:"Source"`
+	Copyright          string `xml:"Copyright"`
+}
+
+type valLabel struct {
+	ID   string `xml:"id,attr"`
+	Lang string `xml:"lang,attr"`
+	Text string `xml:",chardata"`
+}
+
+type valContentComponent struct {
+	ID            string          `xml:"id,attr"`
+	Lang          string          `xml:"lang,attr"`
+	ContentType   string          `xml:"contentType,attr"`
+	Par           string          `xml:"par,attr"`
+	Tag           string          `xml:"tag,attr"`
+	Accessibility []valDescriptor `xml:"Accessibility"`
+	Roles         []valDescriptor `xml:"Role"`
+	Ratings       []valDescriptor `xml:"Rating"`
+	Viewpoints    []valDescriptor `xml:"Viewpoint"`
+}
+
+type valSubRepresentation struct {
+	Level                  string                 `xml:"level,attr"`
+	DependencyLevel        string                 `xml:"dependencyLevel,attr"`
+	Bandwidth              string                 `xml:"bandwidth,attr"`
+	ContentComponent       string                 `xml:"contentComponent,attr"`
+	Profiles               string                 `xml:"profiles,attr"`
+	Codecs                 string                 `xml:"codecs,attr"`
+	MimeType               string                 `xml:"mimeType,attr"`
+	Width                  string                 `xml:"width,attr"`
+	Height                 string                 `xml:"height,attr"`
+	FrameRate              string                 `xml:"frameRate,attr"`
+	SAR                    string                 `xml:"sar,attr"`
+	AudioSamplingRate      string                 `xml:"audioSamplingRate,attr"`
+	ScanType               string                 `xml:"scanType,attr"`
+	FramePacking           []valDescriptor        `xml:"FramePacking"`
+	AudioChannelConfigs    []valDescriptor        `xml:"AudioChannelConfiguration"`
+	EssentialProperties    []valDescriptor        `xml:"EssentialProperty"`
+	SupplementalProperties []valDescriptor        `xml:"SupplementalProperty"`
+	ContentProtections     []valContentProtection `xml:"ContentProtection"`
+}
+
+type valSubset struct {
+	ID       string `xml:"id,attr"`
+	Contains string `xml:"contains,attr"`
 }
 
 type valContentSteering struct {
@@ -116,44 +169,55 @@ type valPeriod struct {
 	AdaptationSets  []valAdaptationSet  `xml:"AdaptationSet"`
 	EventStreams    []valEventStream    `xml:"EventStream"`
 	Supplemental    []valDescriptor     `xml:"SupplementalProperty"`
+	Subsets         []valSubset         `xml:"Subset"`
 }
 
 type valAdaptationSet struct {
-	ID                     string                 `xml:"id,attr"`
-	Href                   string                 `xml:"http://www.w3.org/1999/xlink href,attr"`
-	Actuate                string                 `xml:"http://www.w3.org/1999/xlink actuate,attr"`
-	ContentType            string                 `xml:"contentType,attr"`
-	MimeType               string                 `xml:"mimeType,attr"`
-	Codecs                 string                 `xml:"codecs,attr"`
-	Lang                   string                 `xml:"lang,attr"`
-	Profiles               string                 `xml:"profiles,attr"`
-	Width                  string                 `xml:"width,attr"`
-	Height                 string                 `xml:"height,attr"`
-	MinWidth               string                 `xml:"minWidth,attr"`
-	MaxWidth               string                 `xml:"maxWidth,attr"`
-	MinHeight              string                 `xml:"minHeight,attr"`
-	MaxHeight              string                 `xml:"maxHeight,attr"`
-	FrameRate              string                 `xml:"frameRate,attr"`
-	MinFrameRate           string                 `xml:"minFrameRate,attr"`
-	MaxFrameRate           string                 `xml:"maxFrameRate,attr"`
-	SAR                    string                 `xml:"sar,attr"`
-	AudioSamplingRate      string                 `xml:"audioSamplingRate,attr"`
-	MinBandwidth           string                 `xml:"minBandwidth,attr"`
-	MaxBandwidth           string                 `xml:"maxBandwidth,attr"`
-	SegmentAlignment       string                 `xml:"segmentAlignment,attr"`
-	SubsegmentAlignment    string                 `xml:"subsegmentAlignment,attr"`
-	StartWithSAP           string                 `xml:"startWithSAP,attr"`
-	BaseURLs               []valBaseURL           `xml:"BaseURL"`
-	SegmentTemplate        *valSegmentTemplate    `xml:"SegmentTemplate"`
-	SegmentList            *valSegmentList        `xml:"SegmentList"`
-	SegmentBase            *valSegmentBase        `xml:"SegmentBase"`
-	Representations        []valRepresentation    `xml:"Representation"`
-	ContentProtections     []valContentProtection `xml:"ContentProtection"`
-	AudioChannelConfigs    []valDescriptor        `xml:"AudioChannelConfiguration"`
-	Roles                  []valDescriptor        `xml:"Role"`
-	EssentialProperties    []valDescriptor        `xml:"EssentialProperty"`
-	SupplementalProperties []valDescriptor        `xml:"SupplementalProperty"`
-	InbandEventStreams     []valInbandEventStream `xml:"InbandEventStream"`
+	ID                      string                 `xml:"id,attr"`
+	Href                    string                 `xml:"http://www.w3.org/1999/xlink href,attr"`
+	Actuate                 string                 `xml:"http://www.w3.org/1999/xlink actuate,attr"`
+	ContentType             string                 `xml:"contentType,attr"`
+	MimeType                string                 `xml:"mimeType,attr"`
+	Codecs                  string                 `xml:"codecs,attr"`
+	Lang                    string                 `xml:"lang,attr"`
+	Profiles                string                 `xml:"profiles,attr"`
+	Par                     string                 `xml:"par,attr"`
+	ScanType                string                 `xml:"scanType,attr"`
+	Width                   string                 `xml:"width,attr"`
+	Height                  string                 `xml:"height,attr"`
+	MinWidth                string                 `xml:"minWidth,attr"`
+	MaxWidth                string                 `xml:"maxWidth,attr"`
+	MinHeight               string                 `xml:"minHeight,attr"`
+	MaxHeight               string                 `xml:"maxHeight,attr"`
+	FrameRate               string                 `xml:"frameRate,attr"`
+	MinFrameRate            string                 `xml:"minFrameRate,attr"`
+	MaxFrameRate            string                 `xml:"maxFrameRate,attr"`
+	SAR                     string                 `xml:"sar,attr"`
+	AudioSamplingRate       string                 `xml:"audioSamplingRate,attr"`
+	MinBandwidth            string                 `xml:"minBandwidth,attr"`
+	MaxBandwidth            string                 `xml:"maxBandwidth,attr"`
+	SegmentAlignment        string                 `xml:"segmentAlignment,attr"`
+	SubsegmentAlignment     string                 `xml:"subsegmentAlignment,attr"`
+	SubsegmentStartsWithSAP string                 `xml:"subsegmentStartsWithSAP,attr"`
+	StartWithSAP            string                 `xml:"startWithSAP,attr"`
+	BaseURLs                []valBaseURL           `xml:"BaseURL"`
+	SegmentTemplate         *valSegmentTemplate    `xml:"SegmentTemplate"`
+	SegmentList             *valSegmentList        `xml:"SegmentList"`
+	SegmentBase             *valSegmentBase        `xml:"SegmentBase"`
+	Representations         []valRepresentation    `xml:"Representation"`
+	ContentProtections      []valContentProtection `xml:"ContentProtection"`
+	AudioChannelConfigs     []valDescriptor        `xml:"AudioChannelConfiguration"`
+	Roles                   []valDescriptor        `xml:"Role"`
+	Accessibility           []valDescriptor        `xml:"Accessibility"`
+	Viewpoints              []valDescriptor        `xml:"Viewpoint"`
+	Ratings                 []valDescriptor        `xml:"Rating"`
+	Labels                  []valLabel             `xml:"Label"`
+	GroupLabels             []valLabel             `xml:"GroupLabel"`
+	FramePacking            []valDescriptor        `xml:"FramePacking"`
+	ContentComponents       []valContentComponent  `xml:"ContentComponent"`
+	EssentialProperties     []valDescriptor        `xml:"EssentialProperty"`
+	SupplementalProperties  []valDescriptor        `xml:"SupplementalProperty"`
+	InbandEventStreams      []valInbandEventStream `xml:"InbandEventStream"`
 }
 
 type valRepresentation struct {
@@ -180,6 +244,13 @@ type valRepresentation struct {
 	ContentProtections     []valContentProtection `xml:"ContentProtection"`
 	AudioChannelConfigs    []valDescriptor        `xml:"AudioChannelConfiguration"`
 	Roles                  []valDescriptor        `xml:"Role"`
+	Accessibility          []valDescriptor        `xml:"Accessibility"`
+	Viewpoints             []valDescriptor        `xml:"Viewpoint"`
+	Ratings                []valDescriptor        `xml:"Rating"`
+	Labels                 []valLabel             `xml:"Label"`
+	GroupLabels            []valLabel             `xml:"GroupLabel"`
+	FramePacking           []valDescriptor        `xml:"FramePacking"`
+	SubRepresentations     []valSubRepresentation `xml:"SubRepresentation"`
 	EssentialProperties    []valDescriptor        `xml:"EssentialProperty"`
 	SupplementalProperties []valDescriptor        `xml:"SupplementalProperty"`
 	InbandEventStreams     []valInbandEventStream `xml:"InbandEventStream"`
@@ -560,9 +631,9 @@ func validateRoles(c *vcollector, ctx string, roles []valDescriptor) {
 		switch r.SchemeIDURI {
 		case "urn:mpeg:dash:role:2011":
 			switch r.Value {
-			case "caption", "subtitle", "main", "alternate", "supplementary", "commentary", "dub":
+			case "caption", "subtitle", "main", "alternate", "supplementary", "commentary", "dub", "sign", "emergency":
 			default:
-				c.add("role", fmt.Sprintf("%s: Role value %q must be caption, subtitle, main, alternate, supplementary, commentary or dub", ctx, r.Value))
+				c.add("role", fmt.Sprintf("%s: Role value %q must be caption, subtitle, main, alternate, supplementary, commentary, dub, sign or emergency", ctx, r.Value))
 			}
 		case "urn:mpeg:dash:stereoid:2011":
 			if !strings.HasPrefix(r.Value, "l") && !strings.HasPrefix(r.Value, "r") {
@@ -1214,7 +1285,10 @@ func Validate(doc *MPD) []Violation {
 	}
 	validateEventStreams(c, "MPD", vmpd.EventStreams)
 	validateSupplementalProps(c, "MPD", vmpd.SupplementalProperties, true)
+	validateProgramInformation(c, &vmpd)
 	validatePeriodsRaw(c, &vmpd, doc, typ == "dynamic")
+	validateExtendedDescriptors(c, &vmpd)
+	validateDASHIFRules(c, &vmpd)
 
 	// Effective segment information from resolved representations.
 	for _, rep := range doc.Reps {

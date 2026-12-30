@@ -55,12 +55,12 @@ const validStaticDASH = `<?xml version="1.0" encoding="UTF-8"?>
       <Representation id="v1" bandwidth="1000000"/>
       <Representation id="v2" bandwidth="2000000"/>
     </AdaptationSet>
-    <AdaptationSet id="2" contentType="audio" mimeType="audio/mp4" codecs="mp4a.40.2" lang="en" audioSamplingRate="48000">
+    <AdaptationSet id="2" contentType="audio" mimeType="audio/mp4" codecs="mp4a.40.2" lang="en" audioSamplingRate="48000" segmentAlignment="true">
       <AudioChannelConfiguration schemeIdUri="urn:mpeg:dash:23003:3:audio_channel_configuration:2011" value="2"/>
       <SegmentTemplate timescale="48000" duration="96000" media="$RepresentationID$/$Number$.m4a" startNumber="1" initialization="$RepresentationID$/init.mp4" availabilityTimeOffset="1.5" availabilityTimeComplete="false"/>
       <Representation id="a1" bandwidth="128000"/>
     </AdaptationSet>
-    <AdaptationSet id="3" contentType="image" mimeType="image/jpeg" width="640" height="360">
+    <AdaptationSet id="3" contentType="image" mimeType="image/jpeg" width="640" height="360" segmentAlignment="true">
       <SegmentTemplate timescale="1000" duration="5000" media="tile_$Number$.jpg" startNumber="1" initialization="tile_init.jpg"/>
       <Representation id="thumbs" bandwidth="12000">
         <EssentialProperty schemeIdUri="http://dashif.org/guidelines/thumbnail_tile" value="4x2"/>
@@ -73,7 +73,7 @@ const validDynamicDASH = `<?xml version="1.0" encoding="UTF-8"?>
 <MPD xmlns="urn:mpeg:dash:schema:mpd:2011" type="dynamic" availabilityStartTime="2026-01-01T00:00:00Z" publishTime="2026-01-01T00:05:00Z" minimumUpdatePeriod="PT2S" timeShiftBufferDepth="PT1M" suggestedPresentationDelay="PT4S" minBufferTime="PT2S" maxSegmentDuration="PT2S" profiles="urn:mpeg:dash:profile:isoff-live:2011,http://dashif.org/guidelines/dash">
   <UTCTiming schemeIdUri="urn:mpeg:dash:utc:http-xsdate:2014" value="https://time.example/"/>
   <Period id="P0" start="PT0S">
-    <AdaptationSet id="1" contentType="video" mimeType="video/mp4" codecs="avc1.64001f" segmentAlignment="true" width="640" height="360" frameRate="30" sar="1:1">
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp4" codecs="avc1.64001f" segmentAlignment="true" par="16:9" width="640" height="360" frameRate="30" sar="1:1">
       <SegmentTemplate timescale="30000" media="$RepresentationID$/$Time$.m4s" startNumber="1" initialization="$RepresentationID$/init.mp4" availabilityTimeOffset="INF" availabilityTimeComplete="false">
         <SegmentTimeline>
           <S t="0" d="60000" r="2"/>
