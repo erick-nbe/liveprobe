@@ -76,7 +76,7 @@ func TestParseSamples(t *testing.T) {
 func TestInlineLikes(t *testing.T) {
 	raw := "#EXTM3U\n#EXT-X-VERSION:9\n#EXT-X-DEFINE:NAME=\"cdn\",VALUE=\"https://cdn.example\"\n" +
 		"#EXT-X-TARGETDURATION:4\n#EXT-X-MEDIA-SEQUENCE:100\n" +
-		"#EXT-X-SERVER-CONTROL:CAN-BLOCK-RELOAD=YES,PART-HOLD-BACK=1.5,HOLD-BACK=8\n" +
+		"#EXT-X-SERVER-CONTROL:CAN-BLOCK-RELOAD=YES,PART-HOLD-BACK=1.5,HOLD-BACK=12\n" +
 		"#EXT-X-PART-INF:PART-TARGET=0.5\n#EXT-X-MAP:URI=\"{$cdn}/init.mp4\",BYTERANGE=\"720@0\"\n" +
 		"#EXT-X-KEY:METHOD=AES-128,URI=\"key.bin\",IV=0x000102030405060708090A0B0C0D0E0F\n" +
 		"#EXT-X-PROGRAM-DATE-TIME:2026-01-01T00:00:00.000Z\n" +
@@ -93,7 +93,7 @@ func TestInlineLikes(t *testing.T) {
 	if pl.Version != 9 || pl.TargetDuration != 4 || pl.MediaSequence != 100 || pl.PartTarget != 0.5 {
 		t.Fatalf("header fields wrong: %+v", pl)
 	}
-	if pl.ServerControl == nil || !pl.ServerControl.CanBlockReload || pl.ServerControl.PartHoldBack != 1.5 || pl.ServerControl.HoldBack != 8 {
+	if pl.ServerControl == nil || !pl.ServerControl.CanBlockReload || pl.ServerControl.PartHoldBack != 1.5 || pl.ServerControl.HoldBack != 12 {
 		t.Fatalf("server control: %+v", pl.ServerControl)
 	}
 	if pl.Map == nil || pl.Map.URI != "https://cdn.example/init.mp4" || pl.Map.ByteRange == nil || *pl.Map.ByteRange != (ByteRange{0, 720}) {
@@ -156,16 +156,18 @@ func TestAttrAndSubstitution(t *testing.T) {
 
 func TestDateRanges(t *testing.T) {
 	raw := "#EXTM3U\n#EXT-X-VERSION:8\n#EXT-X-TARGETDURATION:4\n#EXT-X-MEDIA-SEQUENCE:1\n" +
+		"#EXT-X-PROGRAM-DATE-TIME:2026-01-01T00:00:00Z\n" +
 		"#EXT-X-DATERANGE:ID=\"ad-1\",CLASS=\"com.example.ad\",START-DATE=\"2026-01-01T00:00:00.000Z\",DURATION=30.5,PLANNED-DURATION=32,X-AD-ID=\"abc\",SCTE35-OUT=0xFC30\n" +
-		"#EXT-X-DATERANGE:ID=\"ad-1\",CLASS=\"duplicate\",START-DATE=\"2026-01-01T00:00:00.000Z\"\n" +
-		"#EXT-X-DATERANGE:ID=\"splice-2\",CLASS=\"com.example.splice\",START-DATE=\"2026-01-01T00:01:00Z\",END-DATE=\"2026-01-01T00:01:05Z\",END-ON-NEXT=YES,SCTE35-CMD=0xFC01\n" +
+		"#EXT-X-DATERANGE:ID=\"ad-1\",END-DATE=\"2026-01-01T00:00:30.500Z\",X-TRAILER=\"yes\"\n" +
+		"#EXT-X-DATERANGE:ID=\"splice-2\",CLASS=\"com.example.splice\",START-DATE=\"2026-01-01T00:01:00Z\",END-ON-NEXT=YES,SCTE35-CMD=0xFC01\n" +
+		"#EXT-X-DATERANGE:ID=\"splice-3\",CLASS=\"com.example.splice\",START-DATE=\"2026-01-01T00:01:05Z\",SCTE35-IN=0xFC02\n" +
 		"#EXTINF:4.0,\nseg1.ts\n#EXT-X-ENDLIST\n"
 	pl, err := ParseMedia(raw, "https://example.com/live/index.m3u8", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(pl.DateRanges) != 2 {
-		t.Fatalf("date ranges=%d want 2 (duplicate ID must be ignored): %+v", len(pl.DateRanges), pl.DateRanges)
+	if len(pl.DateRanges) != 3 {
+		t.Fatalf("date ranges=%d want 3 (same ID must augment): %+v", len(pl.DateRanges), pl.DateRanges)
 	}
 	d := pl.DateRanges[0]
 	if d.ID != "ad-1" || d.Class != "com.example.ad" || !d.HasStart || d.Duration != 30.5 || !d.HasDuration || d.PlannedDuration != 32 || !d.HasPlanned {
@@ -174,9 +176,18 @@ func TestDateRanges(t *testing.T) {
 	if d.StartDate.Format(time.RFC3339Nano) != "2026-01-01T00:00:00Z" || d.ClientAttrs["X-AD-ID"] != "abc" || d.SCTE35Out != "0xFC30" {
 		t.Errorf("daterange0 dates/attrs=%+v", d)
 	}
+	if !d.HasEnd || d.EndDate.Sub(d.StartDate) != 30500*time.Millisecond || d.ClientAttrs["X-TRAILER"] != "yes" {
+		t.Errorf("daterange0 augmentation not merged: %+v", d)
+	}
 	d2 := pl.DateRanges[1]
-	if !d2.EndOnNext || !d2.HasEnd || d2.EndDate.Sub(d2.StartDate) != 5*time.Second || d2.SCTE35Cmd != "0xFC01" {
+	if !d2.EndOnNext || d2.HasEnd || d2.EndDate != (time.Time{}) || d2.SCTE35Cmd != "0xFC01" {
 		t.Errorf("daterange1=%+v", d2)
+	}
+	if d3 := pl.DateRanges[2]; d3.ID != "splice-3" || d3.SCTE35In != "0xFC02" || !d3.HasStart {
+		t.Errorf("daterange2=%+v", d3)
+	}
+	if v := ValidateMedia(pl); len(v) != 0 {
+		t.Errorf("valid date range playlist violations: %+v", v)
 	}
 }
 

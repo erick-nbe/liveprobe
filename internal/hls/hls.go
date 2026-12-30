@@ -149,6 +149,7 @@ type DateRange struct {
 	SCTE35Cmd       string            `json:"scte35_cmd,omitempty"`
 	SCTE35Out       string            `json:"scte35_out,omitempty"`
 	SCTE35In        string            `json:"scte35_in,omitempty"`
+	Cue             string            `json:"cue,omitempty"`
 	ClientAttrs     map[string]string `json:"client_attrs,omitempty"`
 	Raw             string            `json:"raw,omitempty"`
 }
@@ -234,40 +235,52 @@ type Media struct {
 	Forced            bool
 	InstreamID        string
 	Channels          string
+	BitDepth          int
+	SampleRate        int
 	Characteristics   string
 	StableRenditionID string
 }
 
 // Variant is an EXT-X-STREAM-INF entry.
 type Variant struct {
-	URI             string
-	Bandwidth       int
-	AvgBandwidth    int
-	Width           int
-	Height          int
-	Resolution      string
-	FrameRate       float64
-	Codecs          string
-	Audio           string
-	Video           string
-	Subtitles       string
-	ClosedCaptions  string
-	ProgramID       int
-	VideoRange      string
-	PathwayID       string
-	StableVariantID string
+	URI                string
+	Bandwidth          int
+	AvgBandwidth       int
+	Width              int
+	Height             int
+	Resolution         string
+	FrameRate          float64
+	Score              float64
+	Codecs             string
+	SupplementalCodecs string
+	Audio              string
+	Video              string
+	Subtitles          string
+	ClosedCaptions     string
+	ProgramID          int
+	VideoRange         string
+	HDCPLevel          string
+	AllowedCPC         string
+	ReqVideoLayout     string
+	PathwayID          string
+	StableVariantID    string
 }
 
 // IFrameVariant is EXT-X-I-FRAME-STREAM-INF.
 type IFrameVariant struct {
-	URI             string
-	Bandwidth       int
-	Width           int
-	Height          int
-	Codecs          string
-	Video           string
-	PathwayID       string
-	StableVariantID string
+	URI                string
+	Bandwidth          int
+	Width              int
+	Height             int
+	Codecs             string
+	SupplementalCodecs string
+	Video              string
+	Score              float64
+	HDCPLevel          string
+	AllowedCPC         string
+	ReqVideoLayout     string
+	PathwayID          string
+	StableVariantID    string
 }
 
 // ImageVariant is EXT-X-IMAGE-STREAM-INF (Image Media Playlist spec v0.4).
@@ -543,7 +556,8 @@ func ParseMaster(raw, baseURL string) (*Master, error) {
 					Language: attrs["LANGUAGE"], AssocLanguage: attrs["ASSOC-LANGUAGE"],
 					Default: parseBoolAttr(attrs["DEFAULT"]), AutoSelect: parseBoolAttr(attrs["AUTOSELECT"]),
 					Forced: parseBoolAttr(attrs["FORCED"]), InstreamID: attrs["INSTREAM-ID"],
-					Channels: attrs["CHANNELS"], Characteristics: attrs["CHARACTERISTICS"],
+					Channels: attrs["CHANNELS"], BitDepth: atoiDefault(attrs["BIT-DEPTH"], 0),
+					SampleRate: atoiDefault(attrs["SAMPLE-RATE"], 0), Characteristics: attrs["CHARACTERISTICS"],
 					StableRenditionID: attrs["STABLE-RENDITION-ID"],
 				}
 				if u := attrs["URI"]; u != "" {
@@ -553,11 +567,14 @@ func ParseMaster(raw, baseURL string) (*Master, error) {
 			case "#EXT-X-STREAM-INF":
 				v := Variant{
 					Bandwidth: atoiDefault(attrs["BANDWIDTH"], 0), AvgBandwidth: atoiDefault(attrs["AVERAGE-BANDWIDTH"], 0),
-					FrameRate: atofDefault(attrs["FRAME-RATE"], 0), Codecs: Substitute(attrs["CODECS"], vars),
+					FrameRate: atofDefault(attrs["FRAME-RATE"], 0), Score: atofDefault(attrs["SCORE"], 0),
+					Codecs: Substitute(attrs["CODECS"], vars), SupplementalCodecs: Substitute(attrs["SUPPLEMENTAL-CODECS"], vars),
 					Audio: attrs["AUDIO"], Video: attrs["VIDEO"], Subtitles: attrs["SUBTITLES"],
 					ClosedCaptions: attrs["CLOSED-CAPTIONS"], ProgramID: atoiDefault(attrs["PROGRAM-ID"], 0),
 					Resolution: attrs["RESOLUTION"], VideoRange: attrs["VIDEO-RANGE"],
-					PathwayID: Substitute(attrs["PATHWAY-ID"], vars), StableVariantID: Substitute(attrs["STABLE-VARIANT-ID"], vars),
+					HDCPLevel: attrs["HDCP-LEVEL"], AllowedCPC: attrs["ALLOWED-CPC"],
+					ReqVideoLayout: attrs["REQ-VIDEO-LAYOUT"],
+					PathwayID:      Substitute(attrs["PATHWAY-ID"], vars), StableVariantID: Substitute(attrs["STABLE-VARIANT-ID"], vars),
 				}
 				v.Width, v.Height = parseResolution(attrs["RESOLUTION"])
 				pendingVariant = &v
@@ -573,8 +590,11 @@ func ParseMaster(raw, baseURL string) (*Master, error) {
 				w, h := parseResolution(attrs["RESOLUTION"])
 				iv := IFrameVariant{
 					Bandwidth: atoiDefault(attrs["BANDWIDTH"], 0), Width: w, Height: h,
-					Codecs: attrs["CODECS"], Video: attrs["VIDEO"],
-					PathwayID: Substitute(attrs["PATHWAY-ID"], vars), StableVariantID: Substitute(attrs["STABLE-VARIANT-ID"], vars),
+					Codecs: Substitute(attrs["CODECS"], vars), SupplementalCodecs: Substitute(attrs["SUPPLEMENTAL-CODECS"], vars),
+					Video: attrs["VIDEO"], Score: atofDefault(attrs["SCORE"], 0),
+					HDCPLevel: attrs["HDCP-LEVEL"], AllowedCPC: attrs["ALLOWED-CPC"],
+					ReqVideoLayout: attrs["REQ-VIDEO-LAYOUT"],
+					PathwayID:      Substitute(attrs["PATHWAY-ID"], vars), StableVariantID: Substitute(attrs["STABLE-VARIANT-ID"], vars),
 				}
 				if u := attrs["URI"]; u != "" {
 					iv.URI = Resolve(baseURL, Substitute(u, vars))
@@ -967,7 +987,8 @@ func ParseMedia(raw, baseURL string, importedVars map[string]string) (*MediaPlay
 			p.RenditionReports = append(p.RenditionReports, rr)
 		case "#EXT-X-DATERANGE":
 			dr := DateRange{ID: attrs["ID"], Class: attrs["CLASS"], EndOnNext: parseBoolAttr(attrs["END-ON-NEXT"]),
-				SCTE35Cmd: attrs["SCTE35-CMD"], SCTE35Out: attrs["SCTE35-OUT"], SCTE35In: attrs["SCTE35-IN"], Raw: line}
+				SCTE35Cmd: attrs["SCTE35-CMD"], SCTE35Out: attrs["SCTE35-OUT"], SCTE35In: attrs["SCTE35-IN"],
+				Cue: attrs["CUE"], Raw: line}
 			if t, ok := parsePDT(attrs["START-DATE"]); ok {
 				dr.StartDate, dr.HasStart = t, true
 			}
@@ -988,17 +1009,20 @@ func ParseMedia(raw, baseURL string, importedVars map[string]string) (*MediaPlay
 					dr.ClientAttrs[k] = v
 				}
 			}
-			// Duplicate IDs must be ignored per RFC 8216bis.
-			dup := false
+			// RFC 8216bis 4.4.5.1: a later EXT-X-DATERANGE with the same ID
+			// augments the existing Date Range (required attributes may be
+			// omitted after the first tag; conflicting values are invalid).
+			merged := false
 			if dr.ID != "" {
-				for _, old := range p.DateRanges {
-					if old.ID == dr.ID {
-						dup = true
+				for i := range p.DateRanges {
+					if p.DateRanges[i].ID == dr.ID {
+						mergeDateRange(&p.DateRanges[i], dr)
+						merged = true
 						break
 					}
 				}
 			}
-			if !dup {
+			if !merged {
 				p.DateRanges = append(p.DateRanges, dr)
 			}
 		case "#EXT-X-SESSION-DATA", "#EXT-X-SESSION-KEY", "#EXT-X-STREAM-INF", "#EXT-X-MEDIA", "#EXT-X-I-FRAME-STREAM-INF", "#EXT-X-IMAGE-STREAM-INF", "#EXT-X-CONTENT-STEERING":
@@ -1048,6 +1072,50 @@ func ParseMedia(raw, baseURL string, importedVars map[string]string) (*MediaPlay
 	_ = nextMSN
 	_ = path.Base
 	return p, nil
+}
+
+// mergeDateRange folds an EXT-X-DATERANGE augmentation (same ID) into the
+// existing entry. Existing non-empty values win; the validator reports
+// conflicting duplicate attributes separately from the raw playlist.
+func mergeDateRange(dst *DateRange, add DateRange) {
+	if dst.Class == "" {
+		dst.Class = add.Class
+	}
+	if !dst.HasStart && add.HasStart {
+		dst.StartDate, dst.HasStart = add.StartDate, true
+	}
+	if !dst.HasEnd && add.HasEnd {
+		dst.EndDate, dst.HasEnd = add.EndDate, true
+	}
+	if !dst.HasDuration && add.HasDuration {
+		dst.Duration, dst.HasDuration = add.Duration, true
+	}
+	if !dst.HasPlanned && add.HasPlanned {
+		dst.PlannedDuration, dst.HasPlanned = add.PlannedDuration, true
+	}
+	dst.EndOnNext = dst.EndOnNext || add.EndOnNext
+	if dst.SCTE35Cmd == "" {
+		dst.SCTE35Cmd = add.SCTE35Cmd
+	}
+	if dst.SCTE35Out == "" {
+		dst.SCTE35Out = add.SCTE35Out
+	}
+	if dst.SCTE35In == "" {
+		dst.SCTE35In = add.SCTE35In
+	}
+	if dst.Cue == "" {
+		dst.Cue = add.Cue
+	}
+	if len(add.ClientAttrs) > 0 {
+		if dst.ClientAttrs == nil {
+			dst.ClientAttrs = map[string]string{}
+		}
+		for k, v := range add.ClientAttrs {
+			if _, ok := dst.ClientAttrs[k]; !ok {
+				dst.ClientAttrs[k] = v
+			}
+		}
+	}
 }
 
 func nextExpectedSequence(p *MediaPlaylist, seq int64) int64 {
