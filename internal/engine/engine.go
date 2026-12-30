@@ -1430,6 +1430,7 @@ func (e *Engine) Snapshot() model.Snapshot {
 	}
 	snap.ABR = analyzeABR(snap)
 	snap.Features = abrFeature(snap.Features, snap.ABR)
+	snap.Conformance = analyzeConformance(snap)
 	if len(e.previews) > 0 {
 		snap.Previews = append([]model.PreviewFrame(nil), e.previews...)
 		tiled, textFrames := 0, 0

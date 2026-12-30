@@ -228,6 +228,15 @@ func printSummary(s model.Snapshot) {
 			fmt.Printf("  [%-4s] %-20s %s\n", c.Severity, c.Code, c.Message)
 		}
 	}
+	if len(s.Conformance.Checks) > 0 {
+		fmt.Printf("Conformance checklist: %s\n", s.Conformance.Summary)
+		for _, c := range s.Conformance.Checks {
+			if c.Status == "n/a" {
+				continue
+			}
+			fmt.Printf("  [%-7s] %-7s %-30s %s\n", c.Status, c.Spec, c.ID, c.Detail)
+		}
+	}
 	fmt.Printf("Variants (%d):\n", len(s.Variants))
 	for _, v := range s.Variants {
 		fmt.Printf("  %-22s %-8s declared=%s  measured=%s %s\n", v.Name, v.Kind, codecBrief(v.Declared.Codecs, v.Declared.Width, v.Declared.Height, v.Declared.FrameRate), measuredBrief(v), statusBrief(v))

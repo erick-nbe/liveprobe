@@ -554,28 +554,52 @@ type PreviewFrame struct {
 	Data        []byte  `json:"-"`
 }
 
+// ConformanceCheck is one Apple HLS / DASH-IF compliance checklist item
+// evaluated from the observed snapshot.
+type ConformanceCheck struct {
+	Spec        string `json:"spec"` // HLS, DASH-IF, Common
+	ID          string `json:"id"`
+	Requirement string `json:"requirement"`
+	Status      string `json:"status"` // pass, warn, fail, info, n/a, pending
+	Detail      string `json:"detail,omitempty"`
+}
+
+// ConformanceReport is the aggregated compliance checklist.
+type ConformanceReport struct {
+	Checks        []ConformanceCheck `json:"checks,omitempty"`
+	Passed        int                `json:"passed"`
+	Warnings      int                `json:"warnings"`
+	Failed        int                `json:"failed"`
+	Info          int                `json:"info"`
+	NotApplicable int                `json:"not_applicable"`
+	Pending       int                `json:"pending"`
+	Score         int                `json:"score"`
+	Summary       string             `json:"summary,omitempty"`
+}
+
 // Snapshot is an immutable-ish copy of the engine state for the UI.
 type Snapshot struct {
-	Version   uint64            `json:"version"`
-	Now       time.Time         `json:"now"`
-	StartedAt time.Time         `json:"started_at"`
-	ElapsedMs float64           `json:"elapsed_ms"`
-	Status    string            `json:"status"` // starting, running, complete, stopped, error
-	Error     string            `json:"error,omitempty"`
-	Head      StreamHead        `json:"head"`
-	Stats     Stats             `json:"stats"`
-	Health    Health            `json:"health"`
-	Features  []Feature         `json:"features"`
-	Codecs    CodecSummary      `json:"codecs"`
-	Variants  []VariantSnapshot `json:"variants"`
-	Segments  []SegmentResult   `json:"segments"`
-	Active    []ActiveDownload  `json:"active"`
-	Issues    []Issue           `json:"issues"`
-	Manifests []*ManifestInfo   `json:"manifests"`
-	Series    []TimePoint       `json:"series"`
-	Options   OptionsView       `json:"options"`
-	ABR       ABRReport         `json:"abr"`
-	Previews  []PreviewFrame    `json:"previews,omitempty"`
+	Version     uint64            `json:"version"`
+	Now         time.Time         `json:"now"`
+	StartedAt   time.Time         `json:"started_at"`
+	ElapsedMs   float64           `json:"elapsed_ms"`
+	Status      string            `json:"status"` // starting, running, complete, stopped, error
+	Error       string            `json:"error,omitempty"`
+	Head        StreamHead        `json:"head"`
+	Stats       Stats             `json:"stats"`
+	Health      Health            `json:"health"`
+	Features    []Feature         `json:"features"`
+	Codecs      CodecSummary      `json:"codecs"`
+	Variants    []VariantSnapshot `json:"variants"`
+	Segments    []SegmentResult   `json:"segments"`
+	Active      []ActiveDownload  `json:"active"`
+	Issues      []Issue           `json:"issues"`
+	Manifests   []*ManifestInfo   `json:"manifests"`
+	Series      []TimePoint       `json:"series"`
+	Options     OptionsView       `json:"options"`
+	ABR         ABRReport         `json:"abr"`
+	Conformance ConformanceReport `json:"conformance"`
+	Previews    []PreviewFrame    `json:"previews,omitempty"`
 }
 
 // OptionsView is the subset of options displayed in the UI/report.
