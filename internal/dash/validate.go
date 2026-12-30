@@ -174,6 +174,7 @@ type valPeriod struct {
 
 type valAdaptationSet struct {
 	ID                      string                 `xml:"id,attr"`
+	Group                   string                 `xml:"group,attr"`
 	Href                    string                 `xml:"http://www.w3.org/1999/xlink href,attr"`
 	Actuate                 string                 `xml:"http://www.w3.org/1999/xlink actuate,attr"`
 	ContentType             string                 `xml:"contentType,attr"`
@@ -237,6 +238,7 @@ type valRepresentation struct {
 	ScanType               string                 `xml:"scanType,attr"`
 	Profiles               string                 `xml:"profiles,attr"`
 	DependencyID           string                 `xml:"dependencyId,attr"`
+	MediaStreamStructureID string                 `xml:"mediaStreamStructureId,attr"`
 	BaseURLs               []valBaseURL           `xml:"BaseURL"`
 	SegmentTemplate        *valSegmentTemplate    `xml:"SegmentTemplate"`
 	SegmentList            *valSegmentList        `xml:"SegmentList"`
@@ -349,6 +351,8 @@ var (
 	valHex4Re      = regexp.MustCompile(`^[0-9a-fA-F]{4}$`)
 	valLayoutRe    = regexp.MustCompile(`^[1-9][0-9]*x[1-9][0-9]*$`)
 	valFormatRe    = regexp.MustCompile(`^%0?[0-9]*d$`)
+	valRatioRe     = regexp.MustCompile(`^[0-9]*:[0-9]*$`)
+	valCondUintRe  = regexp.MustCompile(`^(true|false|[0-9]+)$`)
 )
 
 func parseValInt(s string) (int64, bool) {
@@ -441,6 +445,11 @@ func validateEventStreams(c *vcollector, ctx string, streams []valEventStream) {
 			}
 			if ev.Duration != "" {
 				checkIntAttr(c, ec+" Event", "duration", ev.Duration, 0)
+			}
+			if ev.ID != "" {
+				if _, ok := parseValUint(ev.ID); !ok {
+					c.add("eventstream", fmt.Sprintf("%s Event@id=%q must be an unsigned integer", ec, ev.ID))
+				}
 			}
 		}
 	}
@@ -955,6 +964,8 @@ func validatePeriodAdaptationSets(c *vcollector, pc string, p *valPeriod, pi int
 			if rep.Href == "" {
 				if strings.TrimSpace(rep.ID) == "" {
 					c.add("rep-id", rc+" requires @id")
+				} else if strings.ContainsAny(rep.ID, " \t\r\n") {
+					c.add("rep-id", fmt.Sprintf("%s: @id=%q must not contain whitespace", rc, rep.ID))
 				}
 				if strings.TrimSpace(rep.Bandwidth) == "" {
 					c.add("rep-bandwidth", rc+" requires @bandwidth")
@@ -1057,6 +1068,35 @@ func validatePeriodAdaptationSets(c *vcollector, pc string, p *valPeriod, pi int
 }
 
 func validateAdaptationBounds(c *vcollector, ac string, as *valAdaptationSet) {
+	if id := strings.TrimSpace(as.ID); id != "" {
+		if _, ok := parseValUint(id); !ok {
+			c.add("adaptation-id", fmt.Sprintf("%s: @id=%q must be an unsigned integer", ac, as.ID))
+		}
+	}
+	if as.Group != "" {
+		if _, ok := parseValUint(as.Group); !ok {
+			c.add("attr-number", fmt.Sprintf("%s: @group=%q must be an unsigned integer", ac, as.Group))
+		}
+	}
+	if as.Par != "" && !valRatioRe.MatchString(as.Par) {
+		c.add("attr-format", fmt.Sprintf("%s: @par=%q must match width:height ratio syntax", ac, as.Par))
+	}
+	for _, nv := range []struct{ name, v string }{
+		{"segmentAlignment", as.SegmentAlignment}, {"subsegmentAlignment", as.SubsegmentAlignment},
+	} {
+		if nv.v != "" && !valCondUintRe.MatchString(strings.TrimSpace(nv.v)) {
+			c.add("attr-bool", fmt.Sprintf("%s: @%s=%q must be true, false or an unsigned integer", ac, nv.name, nv.v))
+		}
+	}
+	for _, nv := range []struct{ name, v string }{
+		{"startWithSAP", as.StartWithSAP}, {"subsegmentStartsWithSAP", as.SubsegmentStartsWithSAP},
+	} {
+		if nv.v != "" {
+			if n, ok := parseValUint(nv.v); !ok || n > 6 {
+				c.add("attr-number", fmt.Sprintf("%s: @%s=%q must be an SAP type 0..6", ac, nv.name, nv.v))
+			}
+		}
+	}
 	parseOpt := func(name, v string) (int64, bool) {
 		if v == "" {
 			return 0, false
@@ -1289,6 +1329,7 @@ func Validate(doc *MPD) []Violation {
 	validatePeriodsRaw(c, &vmpd, doc, typ == "dynamic")
 	validateExtendedDescriptors(c, &vmpd)
 	validateDASHIFRules(c, &vmpd)
+	validateHbbTVDVBWaveRules(c, &vmpd)
 
 	// Effective segment information from resolved representations.
 	for _, rep := range doc.Reps {

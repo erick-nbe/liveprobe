@@ -268,6 +268,231 @@ func TestValidateDASHIFProfileRules(t *testing.T) {
 			t.Errorf("correct ACC scheme %s flagged: %s", tc.scheme, dashViolationSummary(vs))
 		}
 	}
+	// DASH-IF IOP On-Demand profile requires subsegmentAlignment=true.
+	ondemand := "http://dashif.org/guidelines/dash,urn:mpeg:dash:profile:isoff-ondemand:2011"
+	goodVideoOD := strings.Replace(goodVideo, `segmentAlignment="true"`, `segmentAlignment="true" subsegmentAlignment="true"`, 1)
+	if vs := Validate(mustParseDashValidate(t, head(ondemand)+goodVideoOD+tail)); dashHasViolation(vs, "dashif-profile") {
+		t.Errorf("on-demand profile with subsegmentAlignment=true flagged: %s", dashViolationSummary(vs))
+	}
+	if vs := Validate(mustParseDashValidate(t, head(ondemand)+goodVideo+tail)); !dashHasViolation(vs, "dashif-profile") {
+		t.Errorf("on-demand profile without subsegmentAlignment was not flagged")
+	}
 	_ = goodVideo
 	_ = strings.TrimSpace("")
+}
+
+func dashProfileMPD(profiles, mpdAttrs, body string) string {
+	return `<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" xmlns:xlink="http://www.w3.org/1999/xlink" mediaPresentationDuration="PT4S" minBufferTime="PT2S" profiles="` + profiles + `" ` + mpdAttrs + `>` + body + `</MPD>`
+}
+
+func TestValidateHbbTVProfileRules(t *testing.T) {
+	const hbbtvProfiles = "urn:hbbtv:dash:profile:isoff-live:2012,urn:mpeg:dash:profile:isoff-live:2011"
+	seg := `<SegmentTemplate timescale="1" duration="2" media="$RepresentationID$-$Number$.m4s" initialization="$RepresentationID$-init.mp4"/>`
+	rep := func(id, extra string) string {
+		return `<Representation id="` + id + `" bandwidth="1000" width="640" height="360" frameRate="30" sar="1:1" ` + extra + `/>`
+	}
+	period := func(asAttrs, content string) string {
+		return `<Period id="p0" start="PT0S" duration="PT4S"><AdaptationSet id="1" contentType="video" mimeType="video/mp4" ` + asAttrs + `>` + content + `</AdaptationSet></Period>`
+	}
+	baseline := dashProfileMPD(hbbtvProfiles, `type="static"`, period(`segmentAlignment="true"`, seg+rep("v1", ``)))
+	if vs := Validate(mustParseDashValidate(t, baseline)); dashHasViolation(vs, "hbbtv-profile") {
+		t.Fatalf("compliant HbbTV baseline flagged: %s", dashViolationSummary(vs))
+	}
+
+	cases := []struct {
+		name string
+		raw  string
+		want bool
+	}{
+		{"subsegment-alignment-true", dashProfileMPD(hbbtvProfiles, `type="static"`, period(`segmentAlignment="true" subsegmentAlignment="true"`, seg+rep("v1", ``))), true},
+		{"subsegment-sap-1", dashProfileMPD(hbbtvProfiles, `type="static"`, period(`segmentAlignment="true" subsegmentStartsWithSAP="1"`, seg+rep("v1", ``))), true},
+		{"subsegment-sap-3-single-rep", dashProfileMPD(hbbtvProfiles, `type="static"`, period(`segmentAlignment="true" subsegmentStartsWithSAP="3"`, seg+rep("v1", ``))), true},
+		{"subsegment-sap-3-shared-stream-id", dashProfileMPD(hbbtvProfiles, `type="static"`, period(`segmentAlignment="true" subsegmentStartsWithSAP="3"`, seg+rep("v1", `mediaStreamStructureId="s1"`)+rep("v2", `mediaStreamStructureId="s1"`))), true},
+		{"subsegment-sap-3-distinct-stream-id", dashProfileMPD(hbbtvProfiles, `type="static"`, period(`segmentAlignment="true" subsegmentStartsWithSAP="3"`, seg+rep("v1", `mediaStreamStructureId="s1"`)+rep("v2", `mediaStreamStructureId="s2"`))), false},
+		{"rep-baseurl", dashProfileMPD(hbbtvProfiles, `type="static"`, period(`segmentAlignment="true"`, seg+`<Representation id="v1" bandwidth="1000"><BaseURL>v1.mp4</BaseURL></Representation>`)), true},
+		{"missing-segment-template", dashProfileMPD(hbbtvProfiles, `type="static"`, period(`segmentAlignment="true"`, `<Representation id="v1" bandwidth="1000"/>`)), true},
+		{"explicit-profiles-non-hbbtv-as", dashProfileMPD(hbbtvProfiles, `type="static"`, period(`segmentAlignment="true" profiles="urn:mpeg:dash:profile:isoff-live:2011"`, seg+rep("v1", ``))), false},
+		{"hbbtv-only-at-as", dashProfileMPD("urn:mpeg:dash:profile:isoff-live:2011", `type="static"`, period(`segmentAlignment="true" subsegmentAlignment="true" profiles="`+hbbtvProfileURN+`"`, seg+rep("v1", ``))), true},
+		{"dashif-guideline-missing-segment-alignment", dashProfileMPD("http://dashif.org/guidelines/dash,"+hbbtvProfiles, `type="static"`, period(``, seg+rep("v1", ``))), true},
+		{"dashif-guideline-with-segment-alignment", dashProfileMPD("http://dashif.org/guidelines/dash,"+hbbtvProfiles, `type="static"`, period(`segmentAlignment="true"`, seg+rep("v1", ``))), false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			vs := Validate(mustParseDashValidate(t, tc.raw))
+			if got := dashHasViolation(vs, "hbbtv-profile"); got != tc.want {
+				t.Errorf("hbbtv-profile=%v want %v: %s", got, tc.want, dashViolationSummary(vs))
+			}
+		})
+	}
+}
+
+func TestValidateDVBDashProfileRules(t *testing.T) {
+	const dvbLiveProfiles = "urn:mpeg:dash:profile:isoff-live:2011,urn:dvb:dash:profile:dvb-dash:2014,urn:dvb:dash:profile:dvb-dash:isoff-ext-live:2014"
+	const dvbVodProfiles = "urn:mpeg:dash:profile:isoff-ondemand:2011,urn:dvb:dash:profile:dvb-dash:2014,urn:dvb:dash:profile:dvb-dash:isoff-ext-on-demand:2014"
+	const template = `<SegmentTemplate timescale="1" duration="2" media="$RepresentationID$-$Number$.m4s" initialization="$RepresentationID$-init.mp4"/>`
+	asEl := func(id, ct, mime, attrs, content string) string {
+		return `<AdaptationSet id="` + id + `" contentType="` + ct + `" mimeType="` + mime + `" ` + attrs + `>` + content + `</AdaptationSet>`
+	}
+	liveAS := func(id, ct, mime, attrs, content string) string {
+		return asEl(id, ct, mime, `segmentAlignment="true" startWithSAP="1" `+attrs, template+content)
+	}
+	liveRep := func(id string) string { return `<Representation id="` + id + `" bandwidth="1000"/>` }
+	periodBody := func(content string) string {
+		return `<Period id="p0" start="PT0S" duration="PT4S">` + content + `</Period>`
+	}
+	liveMPD := func(profiles, mpdAttrs, body string) string {
+		return dashProfileMPD(profiles, mpdAttrs, periodBody(body))
+	}
+	vodAS := func(id, attrs, reps string) string { return asEl(id, "video", "video/mp4", attrs, reps) }
+	vodRep := func(id string) string {
+		return `<Representation id="` + id + `" bandwidth="1000"><BaseURL>` + id + `.mp4</BaseURL></Representation>`
+	}
+
+	baseline := liveMPD(dvbLiveProfiles, `type="static" maxSegmentDuration="PT2S"`, liveAS("1", "video", "video/mp4", "", liveRep("v")))
+	if vs := Validate(mustParseDashValidate(t, baseline)); dashHasViolation(vs, "dvb-profile") {
+		t.Fatalf("compliant DVB live baseline flagged: %s", dashViolationSummary(vs))
+	}
+	vodBaseline := liveMPD(dvbVodProfiles, `type="static"`, vodAS("1", `subsegmentAlignment="true" subsegmentStartsWithSAP="1"`, vodRep("v")))
+	if vs := Validate(mustParseDashValidate(t, vodBaseline)); dashHasViolation(vs, "dvb-profile") {
+		t.Fatalf("compliant DVB on-demand baseline flagged: %s", dashViolationSummary(vs))
+	}
+
+	cases := []struct {
+		name string
+		raw  string
+		want bool
+	}{
+		{"period-segment-list", liveMPD(dvbLiveProfiles, `type="static" maxSegmentDuration="PT2S"`, `<SegmentList duration="2"><Initialization sourceURL="i.mp4"/></SegmentList>`+liveAS("1", "video", "video/mp4", "", liveRep("v"))), true},
+		{"remote-period-actuate", dashProfileMPD(dvbLiveProfiles, `type="static" maxSegmentDuration="PT2S"`, `<Period id="p0" start="PT0S" duration="PT4S" xlink:href="remote.xml" xlink:actuate="onLoad">`+liveAS("1", "video", "video/mp4", "", liveRep("v"))+`</Period>`), true},
+		{"remote-adaptation-set-onrequest", liveMPD(dvbLiveProfiles, `type="static" maxSegmentDuration="PT2S"`, asEl("1", "video", "video/mp4", `segmentAlignment="true" startWithSAP="1" xlink:href="as.xml" xlink:actuate="onRequest"`, template+liveRep("v"))), true},
+		{"multiple-video-no-main", liveMPD(dvbLiveProfiles, `type="static" maxSegmentDuration="PT2S"`, liveAS("1", "video", "video/mp4", "", liveRep("v1"))+liveAS("2", "video", "video/mp4", "", liveRep("v2"))), true},
+		{"multiple-video-main-role", liveMPD(dvbLiveProfiles, `type="static" maxSegmentDuration="PT2S"`, liveAS("1", "video", "video/mp4", "", `<Role schemeIdUri="urn:mpeg:dash:role:2011" value="main"/>`+liveRep("v1"))+liveAS("2", "video", "video/mp4", "", liveRep("v2"))), false},
+		{"multiple-audio-no-main", liveMPD(dvbLiveProfiles, `type="static" maxSegmentDuration="PT2S"`, liveAS("1", "audio", "audio/mp4", "", liveRep("a1"))+liveAS("2", "audio", "audio/mp4", "", liveRep("a2"))), true},
+		{"missing-extended-profile", liveMPD("urn:mpeg:dash:profile:isoff-live:2011,urn:dvb:dash:profile:dvb-dash:2014", `type="static" maxSegmentDuration="PT2S"`, liveAS("1", "video", "video/mp4", "", liveRep("v"))), true},
+		{"both-extended-profiles", liveMPD(dvbLiveProfiles+",urn:dvb:dash:profile:dvb-dash:isoff-ext-on-demand:2014", `type="static" maxSegmentDuration="PT2S"`, liveAS("1", "video", "video/mp4", "", liveRep("v"))), true},
+		{"live-no-segment-template", liveMPD(dvbLiveProfiles, `type="static" maxSegmentDuration="PT2S"`, asEl("1", "video", "video/mp4", `segmentAlignment="true" startWithSAP="1"`, liveRep("v"))), true},
+		{"live-multirep-missing-alignment", liveMPD(dvbLiveProfiles, `type="static" maxSegmentDuration="PT2S"`, asEl("1", "video", "video/mp4", "", template+liveRep("v1")+liveRep("v2"))), true},
+		{"live-multirep-aligned", liveMPD(dvbLiveProfiles, `type="static" maxSegmentDuration="PT2S"`, liveAS("1", "video", "video/mp4", "", liveRep("v1")+liveRep("v2"))), false},
+		{"live-multirep-dynamic-no-maxsegment", liveMPD(dvbLiveProfiles, `type="dynamic" availabilityStartTime="2026-01-01T00:00:00Z" publishTime="2026-01-01T00:00:00Z"`, liveAS("1", "video", "video/mp4", "", liveRep("v1")+liveRep("v2"))), true},
+		{"live-multirep-static-no-maxsegment", liveMPD(dvbLiveProfiles, `type="static"`, liveAS("1", "video", "video/mp4", "", liveRep("v1")+liveRep("v2"))), false},
+		{"live-disallowed-mime", liveMPD(dvbLiveProfiles, `type="static" maxSegmentDuration="PT2S"`, liveAS("1", "video", "video/mp2t", "", liveRep("v"))), true},
+		{"live-ato-exceeds-duration", liveMPD(dvbLiveProfiles, `type="static" maxSegmentDuration="PT2S"`, asEl("1", "video", "video/mp4", `segmentAlignment="true" startWithSAP="1"`, `<SegmentTemplate timescale="1" duration="2" availabilityTimeOffset="3" media="$RepresentationID$-$Number$.m4s" initialization="$RepresentationID$-init.mp4"/>`+liveRep("v"))), true},
+		{"live-ato-within-duration", liveMPD(dvbLiveProfiles, `type="static" maxSegmentDuration="PT2S"`, asEl("1", "video", "video/mp4", `segmentAlignment="true" startWithSAP="1"`, `<SegmentTemplate timescale="1" duration="2" availabilityTimeOffset="1.5" media="$RepresentationID$-$Number$.m4s" initialization="$RepresentationID$-init.mp4"/>`+liveRep("v"))), false},
+		{"vod-period-template", liveMPD(dvbVodProfiles, `type="static"`, template+vodAS("1", `subsegmentAlignment="true" subsegmentStartsWithSAP="1"`, vodRep("v"))), true},
+		{"vod-adaptation-set-template", liveMPD(dvbVodProfiles, `type="static"`, asEl("1", "video", "video/mp4", `subsegmentAlignment="true" subsegmentStartsWithSAP="1"`, `<SegmentTemplate timescale="1" duration="2" media="$RepresentationID$-$Number$.m4s" initialization="$RepresentationID$-init.mp4"/>`+vodRep("v"))), true},
+		{"vod-missing-baseurl", liveMPD(dvbVodProfiles, `type="static"`, vodAS("1", `subsegmentAlignment="true" subsegmentStartsWithSAP="1"`, `<Representation id="v" bandwidth="1000"/>`)), true},
+		{"vod-rep-template", liveMPD(dvbVodProfiles, `type="static"`, vodAS("1", `subsegmentAlignment="true" subsegmentStartsWithSAP="1"`, `<Representation id="v" bandwidth="1000"><BaseURL>v.mp4</BaseURL><SegmentTemplate timescale="1" duration="2" media="x$Number$.m4s" initialization="i.mp4"/></Representation>`)), true},
+		{"vod-multirep-misaligned", liveMPD(dvbVodProfiles, `type="static"`, vodAS("1", ``, vodRep("v1")+vodRep("v2"))), true},
+		{"vod-multirep-aligned", liveMPD(dvbVodProfiles, `type="static"`, vodAS("1", `subsegmentAlignment="true" subsegmentStartsWithSAP="1"`, vodRep("v1")+vodRep("v2"))), false},
+		{"mixed-live-on-demand", dashProfileMPD(dvbLiveProfiles, `type="static" maxSegmentDuration="PT2S"`, periodBody(asEl("1", "video", "video/mp4", `segmentAlignment="true" startWithSAP="1"`, template+liveRep("v1")+`<Representation id="v2" bandwidth="1000" profiles="urn:dvb:dash:profile:dvb-dash:isoff-ext-on-demand:2014"><BaseURL>v2.mp4</BaseURL></Representation>`))), true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			vs := Validate(mustParseDashValidate(t, tc.raw))
+			if got := dashHasViolation(vs, "dvb-profile"); got != tc.want {
+				t.Errorf("dvb-profile=%v want %v: %s", got, tc.want, dashViolationSummary(vs))
+			}
+		})
+	}
+
+}
+
+func TestValidateCTAWaveProfileRules(t *testing.T) {
+	const waveProfiles = "urn:mpeg:dash:profile:isoff-live:2011,urn:mpeg:dash:profile:cmaf:2019,urn:cta:wave:test-content-media-profile:2022"
+	const pi = `<ProgramInformation><Title>Demo</Title><Source>Unit</Source><Copyright>(c)</Copyright></ProgramInformation>`
+	const waveTemplate = `<SegmentTemplate timescale="1" media="$RepresentationID$/$Time$.m4s" initialization="$RepresentationID$/init.cmfv"><SegmentTimeline><S t="0" d="2" r="1"/></SegmentTimeline></SegmentTemplate>`
+	waveAS := func(id, template string) string {
+		return `<AdaptationSet id="` + id + `" contentType="video" mimeType="video/mp4" segmentAlignment="true" startWithSAP="1">` + template + `<Representation id="v" bandwidth="1000" codecs="avc1.64001f" mimeType="video/mp4"/></AdaptationSet>`
+	}
+	period := func(asets string) string {
+		return `<Period id="p0" start="PT0S" duration="PT4S">` + asets + `</Period>`
+	}
+	base := dashProfileMPD(waveProfiles, `type="static"`, pi+period(waveAS("1", waveTemplate)))
+	if vs := Validate(mustParseDashValidate(t, base)); dashHasViolation(vs, "cta-wave-profile") {
+		t.Fatalf("compliant CTA WAVE baseline flagged: %s", dashViolationSummary(vs))
+	}
+	noMPDDur := strings.Replace(base, `mediaPresentationDuration="PT4S" `, ``, 1)
+	waveTemplateStartNum := strings.Replace(waveTemplate, `<SegmentTemplate `, `<SegmentTemplate startNumber="1" `, 1)
+	waveTemplateNoTimeline := `<SegmentTemplate timescale="1" duration="2" media="$RepresentationID$/$Time$.m4s" initialization="$RepresentationID$/init.cmfv"/>`
+	waveTemplateNoInit := `<SegmentTemplate timescale="1" media="$RepresentationID$/$Time$.m4s"><SegmentTimeline><S t="0" d="2" r="1"/></SegmentTimeline></SegmentTemplate>`
+	waveTemplateNoMedia := `<SegmentTemplate timescale="1" initialization="$RepresentationID$/init.cmfv"><SegmentTimeline><S t="0" d="2" r="1"/></SegmentTimeline></SegmentTemplate>`
+	waveNoCodecs := strings.Replace(base, ` codecs="avc1.64001f"`, ``, 1)
+	waveNoMime := strings.Replace(strings.Replace(base, ` mimeType="video/mp4"`, ``, 2), ` mimeType="video/mp4"`, ``, 1)
+
+	cases := []struct {
+		name string
+		raw  string
+		want bool
+	}{
+		{"missing-cmaf-profile", dashProfileMPD("urn:mpeg:dash:profile:isoff-live:2011,urn:cta:wave:test-content-media-profile:2022", `type="static"`, pi+period(waveAS("1", waveTemplate))), true},
+		{"dynamic-mpd", dashProfileMPD(waveProfiles, `type="dynamic" availabilityStartTime="2026-01-01T00:00:00Z" publishTime="2026-01-01T00:00:00Z"`, pi+period(waveAS("1", waveTemplate))), true},
+		{"missing-media-presentation-duration", noMPDDur, true},
+		{"missing-program-information", dashProfileMPD(waveProfiles, `type="static"`, period(waveAS("1", waveTemplate))), true},
+		{"program-information-no-source", strings.Replace(base, `<Source>Unit</Source>`, ``, 1), true},
+		{"program-information-no-copyright", strings.Replace(base, `<Copyright>(c)</Copyright>`, ``, 1), true},
+		{"two-periods", dashProfileMPD(waveProfiles, `type="static"`, pi+period(waveAS("1", waveTemplate))+period(waveAS("1", waveTemplate))), true},
+		{"two-adaptation-sets", dashProfileMPD(waveProfiles, `type="static"`, pi+period(waveAS("1", waveTemplate)+waveAS("2", waveTemplate))), true},
+		{"missing-segment-template", dashProfileMPD(waveProfiles, `type="static"`, pi+period(waveAS("1", ``))), true},
+		{"segment-template-start-number", dashProfileMPD(waveProfiles, `type="static"`, pi+period(waveAS("1", waveTemplateStartNum))), true},
+		{"segment-template-no-timeline", dashProfileMPD(waveProfiles, `type="static"`, pi+period(waveAS("1", waveTemplateNoTimeline))), true},
+		{"segment-template-no-initialization", dashProfileMPD(waveProfiles, `type="static"`, pi+period(waveAS("1", waveTemplateNoInit))), true},
+		{"segment-template-no-media", dashProfileMPD(waveProfiles, `type="static"`, pi+period(waveAS("1", waveTemplateNoMedia))), true},
+		{"missing-codecs", waveNoCodecs, true},
+		{"missing-mimetype", waveNoMime, true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			vs := Validate(mustParseDashValidate(t, tc.raw))
+			if got := dashHasViolation(vs, "cta-wave-profile"); got != tc.want {
+				t.Errorf("cta-wave-profile=%v want %v: %s", got, tc.want, dashViolationSummary(vs))
+			}
+		})
+	}
+}
+
+func TestValidateDASHXSDDerivedAttributeRules(t *testing.T) {
+	const seg = `<SegmentTemplate timescale="1" duration="2" media="$RepresentationID$-$Number$.m4s" initialization="i.mp4"/>`
+	build := func(asAttrs, repID, extraAS, extraPeriod string) string {
+		if asAttrs != "" {
+			asAttrs = " " + asAttrs
+		}
+		return `<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" type="static" mediaPresentationDuration="PT4S" minBufferTime="PT2S" profiles="urn:mpeg:dash:profile:isoff-live:2011"><Period id="p0" start="PT0S" duration="PT4S">` + extraPeriod + `<AdaptationSet id="1" contentType="video" mimeType="video/mp4"` + asAttrs + `>` + extraAS + seg + `<Representation id="` + repID + `" bandwidth="1000"/></AdaptationSet></Period></MPD>`
+	}
+	base := build("", "v", "", "")
+	valid := build(`group="2" par="16:9" segmentAlignment="true" subsegmentAlignment="2" startWithSAP="6" subsegmentStartsWithSAP="0"`, "clip-1",
+		`<ContentComponent id="101" par="4:3"/>`,
+		`<EventStream schemeIdUri="urn:test:events" timescale="1000"><Event id="1" presentationTime="0" duration="2"/></EventStream>`)
+	allNewCodes := []string{"adaptation-id", "attr-number", "attr-format", "attr-bool", "rep-id", "eventstream"}
+	if vs := Validate(mustParseDashValidate(t, valid)); len(vs) != 0 {
+		for _, code := range allNewCodes {
+			if dashHasViolation(vs, code) {
+				t.Errorf("valid attribute fixture flagged %s: %s", code, dashViolationSummary(vs))
+			}
+		}
+	}
+
+	cases := []struct {
+		name string
+		raw  string
+		code string
+	}{
+		{"adaptation-id-noninteger", strings.Replace(base, `AdaptationSet id="1"`, `AdaptationSet id="as1"`, 1), "adaptation-id"},
+		{"adaptation-group-noninteger", strings.Replace(base, `AdaptationSet id="1"`, `AdaptationSet id="1" group="x"`, 1), "attr-number"},
+		{"adaptation-par-bad", strings.Replace(base, `contentType="video"`, `contentType="video" par="16x9"`, 1), "attr-format"},
+		{"adaptation-segment-alignment-bad", strings.Replace(base, `contentType="video"`, `contentType="video" segmentAlignment="yes"`, 1), "attr-bool"},
+		{"adaptation-subsegment-alignment-bad", strings.Replace(base, `contentType="video"`, `contentType="video" subsegmentAlignment="maybe"`, 1), "attr-bool"},
+		{"adaptation-startwithsap-out-of-range", strings.Replace(base, `contentType="video"`, `contentType="video" startWithSAP="7"`, 1), "attr-number"},
+		{"adaptation-subsegment-sap-bad", strings.Replace(base, `contentType="video"`, `contentType="video" subsegmentStartsWithSAP="x"`, 1), "attr-number"},
+		{"rep-id-whitespace", strings.Replace(base, `id="v"`, `id="bad id"`, 1), "rep-id"},
+		{"content-component-par-bad", build("", "v", `<ContentComponent id="101" par="4x3"/>`, ""), "attr-format"},
+		{"event-id-noninteger", build("", "v", "", `<EventStream schemeIdUri="urn:test:events" timescale="1000"><Event id="e1" presentationTime="0" duration="2"/></EventStream>`), "eventstream"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			vs := Validate(mustParseDashValidate(t, tc.raw))
+			if !dashHasViolation(vs, tc.code) {
+				t.Errorf("missing %s: %s", tc.code, dashViolationSummary(vs))
+			}
+		})
+	}
 }

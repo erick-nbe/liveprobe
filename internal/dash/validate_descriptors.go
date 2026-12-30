@@ -2,6 +2,7 @@ package dash
 
 import (
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 )
@@ -166,6 +167,9 @@ func validateContentComponents(c *vcollector, ac string, as *valAdaptationSet) {
 		}
 		if as.Par != "" && cc.Par == as.Par {
 			c.add("content-component", fmt.Sprintf("%s: @par repeats AdaptationSet@par %q", ccCtx, as.Par))
+		}
+		if cc.Par != "" && !valRatioRe.MatchString(cc.Par) {
+			c.add("attr-format", fmt.Sprintf("%s: @par=%q must match width:height ratio syntax", ccCtx, cc.Par))
 		}
 		requireDescriptorSchemes(c, ccCtx, "Accessibility", cc.Accessibility)
 		requireDescriptorSchemes(c, ccCtx, "Viewpoint", cc.Viewpoints)
@@ -337,6 +341,7 @@ func validateDASHIFRules(c *vcollector, mpd *valMPD) {
 	profiles := mpd.Profiles
 	guideline := strings.Contains(profiles, "http://dashif.org/guidelines/dash")
 	liveProfile := strings.Contains(profiles, "urn:mpeg:dash:profile:isoff-live:2011")
+	onDemandProfile := strings.Contains(profiles, "urn:mpeg:dash:profile:isoff-ondemand:2011")
 	ac4 := strings.Contains(profiles, "http://dashif.org/guidelines/dashif#ac-4")
 	mha1 := strings.Contains(profiles, "http://dashif.org/guidelines/dashif#mha1")
 	if !guideline && !ac4 && !mha1 {
@@ -419,6 +424,9 @@ func validateDASHIFRules(c *vcollector, mpd *valMPD) {
 				}
 				if liveProfile && !trueCond(as.SegmentAlignment) {
 					c.add("dashif-profile", ac+": Live profile requires @segmentAlignment=true")
+				}
+				if onDemandProfile && !trueCond(as.SubsegmentAlignment) {
+					c.add("dashif-profile", ac+": On-Demand profile requires @subsegmentAlignment=true")
 				}
 				if ct == "video" {
 					if strings.TrimSpace(as.Par) == "" {
@@ -510,6 +518,381 @@ func validateDASHIFRules(c *vcollector, mpd *valMPD) {
 					}
 				}
 			}
+		}
+	}
+}
+
+const (
+	hbbtvProfileURN = "urn:hbbtv:dash:profile:isoff-live:2012"
+	dvbProfileURN   = "urn:dvb:dash:profile:dvb-dash:"
+	waveProfileURN  = "urn:cta:wave:test-content-media-profile:"
+	dvbExtLiveURN   = "urn:dvb:dash:profile:dvb-dash:isoff-ext-live:2014"
+	dvbExtVodURN    = "urn:dvb:dash:profile:dvb-dash:isoff-ext-on-demand:2014"
+	waveCMAFURN     = "urn:mpeg:dash:profile:cmaf:2019"
+)
+
+// profileEffective reports whether urn applies to an element with its own
+// @profiles value, inheriting from parent and MPD when the attribute is absent.
+func profileEffective(child, parent, mpd, urn string) bool {
+	if strings.Contains(child, urn) {
+		return true
+	}
+	if strings.TrimSpace(child) != "" {
+		return false
+	}
+	if strings.Contains(parent, urn) {
+		return true
+	}
+	if strings.TrimSpace(parent) != "" {
+		return false
+	}
+	return strings.Contains(mpd, urn)
+}
+
+// effectiveProfileValue returns the effective comma-separated @profiles value
+// for a Representation (Representation, else AdaptationSet, else MPD).
+func effectiveProfileValue(child, parent, mpd string) string {
+	if strings.TrimSpace(child) != "" {
+		return child
+	}
+	if strings.TrimSpace(parent) != "" {
+		return parent
+	}
+	return mpd
+}
+
+func hasMainRole(as *valAdaptationSet) bool {
+	for _, r := range as.Roles {
+		if r.SchemeIDURI == "urn:mpeg:dash:role:2011" && strings.TrimSpace(r.Value) == "main" {
+			return true
+		}
+	}
+	for _, rep := range as.Representations {
+		for _, r := range rep.Roles {
+			if r.SchemeIDURI == "urn:mpeg:dash:role:2011" && strings.TrimSpace(r.Value) == "main" {
+				return true
+			}
+		}
+	}
+	for _, cc := range as.ContentComponents {
+		for _, r := range cc.Roles {
+			if r.SchemeIDURI == "urn:mpeg:dash:role:2011" && strings.TrimSpace(r.Value) == "main" {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func dashTrue(v string) bool {
+	s := strings.ToLower(strings.TrimSpace(v))
+	return s == "true" || s == "1"
+}
+
+func dvbMimeOK(mime string) bool {
+	m := strings.ToLower(strings.TrimSpace(mime))
+	for _, p := range []string{"video/mp4", "audio/mp4", "application/mp4", "text/mp4"} {
+		if strings.HasPrefix(m, p) {
+			return true
+		}
+	}
+	return false
+}
+
+// validateDVBATO checks ETSI TS 103 285 clause 4.2.9: a chunked low-latency
+// SegmentTemplate@availabilityTimeOffset shall not exceed duration/timescale.
+func validateDVBATO(c *vcollector, ctx string, t *valSegmentTemplate) {
+	if t == nil || strings.TrimSpace(t.AvailabilityTimeOffset) == "" || strings.TrimSpace(t.Duration) == "" {
+		return
+	}
+	ato, ok := parseFloatStrictDash(t.AvailabilityTimeOffset)
+	if !ok || math.IsNaN(ato) || math.IsInf(ato, 0) {
+		return
+	}
+	dur, ok := parseValUint(t.Duration)
+	if !ok || dur <= 0 {
+		return
+	}
+	ts := int64(1)
+	if strings.TrimSpace(t.Timescale) != "" {
+		v, okTS := parseValUint(t.Timescale)
+		if !okTS || v == 0 {
+			return
+		}
+		ts = v
+	}
+	segDur := float64(dur) / float64(ts)
+	if ato > segDur+1e-9 {
+		c.add("dvb-profile", fmt.Sprintf("%s: SegmentTemplate@availabilityTimeOffset=%s exceeds segment duration %.3f (duration/timescale)", ctx, t.AvailabilityTimeOffset, segDur))
+	}
+}
+
+// validateWaveRules checks the CTA WAVE test-content media profile
+// (CTA-5003-A clause 5.3.4.2) constraints that apply to test vector MPDs.
+func validateWaveRules(c *vcollector, mpd *valMPD) {
+	if !strings.Contains(mpd.Profiles, waveCMAFURN) {
+		c.add("cta-wave-profile", "CTA WAVE test-content media profile requires "+waveCMAFURN)
+	}
+	if !strings.EqualFold(strings.TrimSpace(mpd.Type), "static") {
+		c.add("cta-wave-profile", `CTA WAVE test-content media profile requires MPD@type="static"`)
+	}
+	if strings.TrimSpace(mpd.MediaPresentationDuration) == "" {
+		c.add("cta-wave-profile", "CTA WAVE test-content media profile requires MPD@mediaPresentationDuration")
+	}
+	if len(mpd.ProgramInformations) == 0 {
+		c.add("cta-wave-profile", "CTA WAVE test-content media profile requires ProgramInformation")
+	} else {
+		hasTitle, hasSource, hasCopyright := false, false, false
+		for _, pi := range mpd.ProgramInformations {
+			if strings.TrimSpace(pi.Title) != "" {
+				hasTitle = true
+			}
+			if strings.TrimSpace(pi.Source) != "" {
+				hasSource = true
+			}
+			if strings.TrimSpace(pi.Copyright) != "" {
+				hasCopyright = true
+			}
+		}
+		if !hasTitle {
+			c.add("cta-wave-profile", "CTA WAVE ProgramInformation should include Title")
+		}
+		if !hasSource {
+			c.add("cta-wave-profile", "CTA WAVE ProgramInformation requires Source")
+		}
+		if !hasCopyright {
+			c.add("cta-wave-profile", "CTA WAVE ProgramInformation requires Copyright")
+		}
+	}
+	if len(mpd.Periods) != 1 {
+		c.add("cta-wave-profile", fmt.Sprintf("CTA WAVE test-content media profile requires exactly one Period (got %d)", len(mpd.Periods)))
+	}
+	for pi, p := range mpd.Periods {
+		pc := fmt.Sprintf("Period[%d]", pi)
+		if len(p.AdaptationSets) != 1 {
+			c.add("cta-wave-profile", fmt.Sprintf("%s: CTA WAVE test-content media profile requires exactly one AdaptationSet (got %d)", pc, len(p.AdaptationSets)))
+		}
+		for ai, as := range p.AdaptationSets {
+			ac := fmt.Sprintf("%s AdaptationSet[%d]", pc, ai)
+			for ri, rep := range as.Representations {
+				rc := fmt.Sprintf("%s Representation[%d]", ac, ri)
+				if rep.ID != "" {
+					rc = fmt.Sprintf("%s Representation %q", ac, rep.ID)
+				}
+				if strings.TrimSpace(firstNonEmpty(rep.MimeType, as.MimeType)) == "" {
+					c.add("cta-wave-profile", rc+": CTA WAVE Representation requires @mimeType")
+				}
+				if strings.TrimSpace(firstNonEmpty(rep.Codecs, as.Codecs)) == "" {
+					c.add("cta-wave-profile", rc+": CTA WAVE Representation requires @codecs")
+				}
+				st := rep.SegmentTemplate
+				if st == nil {
+					st = as.SegmentTemplate
+				}
+				if st == nil {
+					c.add("cta-wave-profile", rc+": CTA WAVE test content requires SegmentTemplate on AdaptationSet or Representation")
+					continue
+				}
+				if strings.TrimSpace(st.StartNumber) != "" {
+					c.add("cta-wave-profile", rc+": CTA WAVE SegmentTemplate@startNumber shall be absent")
+				}
+				if strings.TrimSpace(st.Initialization) == "" {
+					c.add("cta-wave-profile", rc+": CTA WAVE SegmentTemplate requires @initialization")
+				}
+				if strings.TrimSpace(st.Media) == "" {
+					c.add("cta-wave-profile", rc+": CTA WAVE SegmentTemplate requires @media")
+				}
+				if st.SegmentTimeline == nil {
+					c.add("cta-wave-profile", rc+": CTA WAVE SegmentTemplate requires SegmentTimeline")
+				}
+			}
+		}
+	}
+}
+
+// validateHbbTVDVBWaveRules applies profile-specific constraints for HbbTV
+// 1.5 (DASH-IF schematron HbbTV rules), DVB-DASH (ETSI TS 103 285 V1.4.1
+// clauses 4.2.2-4.2.9) and the CTA WAVE test-content media profile.
+func validateHbbTVDVBWaveRules(c *vcollector, mpd *valMPD) {
+	profiles := mpd.Profiles
+	dvb := strings.Contains(profiles, dvbProfileURN)
+	if strings.Contains(profiles, waveProfileURN) {
+		validateWaveRules(c, mpd)
+	}
+	for pi, p := range mpd.Periods {
+		pc := fmt.Sprintf("Period[%d]", pi)
+		// HbbTV 1.5 profile checks (DASH-IF schematron).
+		for ai, as := range p.AdaptationSets {
+			ac := fmt.Sprintf("%s AdaptationSet[%d]", pc, ai)
+			hbbtvAS := profileEffective(as.Profiles, mpd.Profiles, "", hbbtvProfileURN)
+			if hbbtvAS {
+				if strings.EqualFold(strings.TrimSpace(as.SubsegmentAlignment), "true") || strings.TrimSpace(as.SubsegmentAlignment) == "1" {
+					c.add("hbbtv-profile", ac+": subsegmentAlignment=true is not part of the HbbTV profile")
+				}
+				switch strings.TrimSpace(as.SubsegmentStartsWithSAP) {
+				case "1", "2":
+					c.add("hbbtv-profile", ac+": subsegmentStartsWithSAP must not be 1 or 2 in the HbbTV profile")
+				case "3":
+					if len(as.Representations) <= 1 {
+						c.add("hbbtv-profile", ac+": subsegmentStartsWithSAP=3 requires more than one Representation in the HbbTV profile")
+					}
+				}
+				if strings.Contains(profiles, "http://dashif.org/guidelines/dash") && !dashTrue(as.SegmentAlignment) {
+					c.add("hbbtv-profile", ac+": HbbTV with DASH-IF guideline requires @segmentAlignment=true")
+				}
+			}
+			for ri, rep := range as.Representations {
+				rc := fmt.Sprintf("%s Representation[%d]", ac, ri)
+				if rep.ID != "" {
+					rc = fmt.Sprintf("%s Representation %q", ac, rep.ID)
+				}
+				if !profileEffective(rep.Profiles, as.Profiles, mpd.Profiles, hbbtvProfileURN) {
+					continue
+				}
+				if len(rep.BaseURLs) > 0 {
+					c.add("hbbtv-profile", rc+": BaseURL element on Representation is not part of the HbbTV profile")
+				}
+				if strings.TrimSpace(as.SubsegmentStartsWithSAP) == "3" && rep.MediaStreamStructureID != "" {
+					for rj, other := range as.Representations {
+						if rj != ri && other.MediaStreamStructureID == rep.MediaStreamStructureID {
+							c.add("hbbtv-profile", rc+": mediaStreamStructureId is duplicated with a sibling while subsegmentStartsWithSAP=3 in the HbbTV profile")
+							break
+						}
+					}
+				}
+				if rep.SegmentTemplate == nil && as.SegmentTemplate == nil && p.SegmentTemplate == nil {
+					c.add("hbbtv-profile", rc+": HbbTV profile requires SegmentTemplate on Period, AdaptationSet or Representation")
+				}
+			}
+		}
+		if !dvb {
+			continue
+		}
+		// DVB-DASH constraints (ETSI TS 103 285 V1.4.1 clause 4.2).
+		if p.SegmentList != nil {
+			c.add("dvb-profile", pc+": Period.SegmentList shall not be present in the DVB-DASH profile")
+		}
+		if p.Href != "" && strings.TrimSpace(p.Actuate) != "" {
+			c.add("dvb-profile", pc+": remote Period xlink:actuate shall not be present in the DVB-DASH profile")
+		}
+		validateDVBATO(c, pc, p.SegmentTemplate)
+		for _, es := range mpd.EventStreams {
+			if es.Href != "" && strings.TrimSpace(es.Actuate) != "onLoad" {
+				c.add("dvb-profile", "MPD EventStream: remote xlink:actuate must be onLoad in the DVB-DASH profile")
+			}
+		}
+		for _, es := range p.EventStreams {
+			if es.Href != "" && strings.TrimSpace(es.Actuate) != "onLoad" {
+				c.add("dvb-profile", pc+" EventStream: remote xlink:actuate must be onLoad in the DVB-DASH profile")
+			}
+		}
+		for _, ct := range []string{"video", "audio"} {
+			n, main := 0, false
+			for _, as := range p.AdaptationSets {
+				if strings.EqualFold(strings.TrimSpace(as.ContentType), ct) {
+					n++
+					if hasMainRole(&as) {
+						main = true
+					}
+				}
+			}
+			if n > 1 && !main {
+				c.add("dvb-profile", fmt.Sprintf("%s: multiple %s AdaptationSets require a Role main in the DVB-DASH profile", pc, ct))
+			}
+		}
+		nLive, nVod := 0, 0
+		for ai := range p.AdaptationSets {
+			as := &p.AdaptationSets[ai]
+			ac := fmt.Sprintf("%s AdaptationSet[%d]", pc, ai)
+			if as.Href != "" && strings.TrimSpace(as.Actuate) != "onLoad" {
+				c.add("dvb-profile", ac+": remote AdaptationSet xlink:actuate must be onLoad in the DVB-DASH profile")
+			}
+			validateDVBATO(c, ac, as.SegmentTemplate)
+			asLive, asVod := 0, 0
+			for ri := range as.Representations {
+				rep := &as.Representations[ri]
+				rc := fmt.Sprintf("%s Representation[%d]", ac, ri)
+				if rep.ID != "" {
+					rc = fmt.Sprintf("%s Representation %q", ac, rep.ID)
+				}
+				validateDVBATO(c, rc, rep.SegmentTemplate)
+				eff := effectiveProfileValue(rep.Profiles, as.Profiles, mpd.Profiles)
+				extLive := strings.Contains(eff, dvbExtLiveURN)
+				extVod := strings.Contains(eff, dvbExtVodURN)
+				switch {
+				case extLive && extVod:
+					c.add("dvb-profile", rc+": effective profiles declare both DVB live and on-demand extended profiles")
+				case !extLive && !extVod:
+					c.add("dvb-profile", rc+": effective profiles must include "+dvbExtLiveURN+" or "+dvbExtVodURN)
+				case extLive:
+					asLive++
+					nLive++
+				default:
+					asVod++
+					nVod++
+				}
+				hasTemplate := rep.SegmentTemplate != nil || as.SegmentTemplate != nil || p.SegmentTemplate != nil
+				if extVod && (hasTemplate || rep.SegmentList != nil || as.SegmentList != nil) {
+					c.add("dvb-profile", rc+": on-demand DVB-DASH Representation must use single-segment addressing without SegmentTemplate/SegmentList")
+				}
+				if extLive && rep.SegmentTemplate == nil && as.SegmentTemplate == nil {
+					c.add("dvb-profile", rc+": live DVB-DASH Representation requires SegmentTemplate on AdaptationSet or Representation")
+				}
+				mime := firstNonEmpty(rep.MimeType, as.MimeType)
+				if !dvbMimeOK(mime) {
+					c.add("dvb-profile", fmt.Sprintf("%s: DVB-DASH @mimeType %q must start with video/mp4, audio/mp4, application/mp4 or text/mp4", rc, mime))
+				}
+			}
+			if asVod > 0 {
+				if as.SegmentTemplate != nil || as.SegmentList != nil {
+					c.add("dvb-profile", ac+": on-demand DVB-DASH AdaptationSet must not contain SegmentTemplate or SegmentList")
+				}
+				for ri := range as.Representations {
+					rep := &as.Representations[ri]
+					rc := fmt.Sprintf("%s Representation[%d]", ac, ri)
+					if rep.ID != "" {
+						rc = fmt.Sprintf("%s Representation %q", ac, rep.ID)
+					}
+					if len(rep.BaseURLs) == 0 {
+						c.add("dvb-profile", rc+": on-demand DVB-DASH Representation requires BaseURL")
+					}
+					if rep.SegmentTemplate != nil || rep.SegmentList != nil {
+						c.add("dvb-profile", rc+": on-demand DVB-DASH Representation must not contain SegmentTemplate or SegmentList")
+					}
+				}
+				if len(as.Representations) > 1 {
+					if !dashTrue(as.SubsegmentAlignment) {
+						c.add("dvb-profile", ac+": on-demand DVB-DASH AdaptationSet with multiple Representations requires @subsegmentAlignment=true")
+					}
+					sap := strings.TrimSpace(as.SubsegmentStartsWithSAP)
+					if sap != "1" && sap != "2" {
+						c.add("dvb-profile", ac+": on-demand DVB-DASH AdaptationSet with multiple Representations requires @subsegmentStartsWithSAP 1 or 2")
+					}
+				}
+			}
+			if asLive > 0 {
+				if len(as.Representations) > 1 {
+					if !dashTrue(as.SegmentAlignment) {
+						c.add("dvb-profile", ac+": live DVB-DASH AdaptationSet with multiple Representations requires @segmentAlignment=true")
+					}
+					sap := strings.TrimSpace(as.StartWithSAP)
+					if sap != "1" && sap != "2" {
+						c.add("dvb-profile", ac+": live DVB-DASH AdaptationSet with multiple Representations requires @startWithSAP 1 or 2")
+					}
+					if strings.TrimSpace(mpd.MaxSegmentDuration) == "" && !strings.EqualFold(strings.TrimSpace(mpd.Type), "static") {
+						c.add("dvb-profile", ac+": live DVB-DASH AdaptationSet with multiple Representations requires MPD@maxSegmentDuration or a static MPD")
+					}
+				}
+			}
+			if asLive > 0 && asVod > 0 {
+				c.add("dvb-profile", ac+": AdaptationSet mixes live and on-demand DVB-DASH Representations")
+			}
+		}
+		if nLive > 0 && nVod > 0 {
+			c.add("dvb-profile", pc+": Period mixes live and on-demand DVB-DASH Representations")
+		}
+		if nVod > 0 && p.SegmentTemplate != nil {
+			c.add("dvb-profile", pc+": Period.SegmentTemplate shall not be present in an on-demand DVB-DASH Period")
 		}
 	}
 }
