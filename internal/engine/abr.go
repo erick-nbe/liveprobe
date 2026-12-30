@@ -95,7 +95,7 @@ func analyzeABR(s model.Snapshot) model.ABRReport {
 			Width: w, Height: h, FPS: fps, Codec: codec, Container: v.Container, HDR: v.HDR,
 			DeclaredBandwidth: v.Declared.Bandwidth, DeclaredAvgBand: v.Declared.AvgBandwidth,
 			Keyframes: v.Keyframes, BFrames: v.BFrames, KeyframeFirst: v.KeyframeFirst, Encrypted: v.Encrypted,
-			Bytes: v.Bytes,
+			Bytes: v.Bytes, Failed: v.Failed, Errors: v.Errors, Warnings: v.Warnings,
 		}
 		if u := usage[v.ID]; u != nil {
 			e.Bytes = u.bytes
@@ -157,7 +157,9 @@ func analyzeABR(s model.Snapshot) model.ABRReport {
 		}
 		seenRes := map[string]*model.ABRLadderEntry{}
 		codecSet := map[string]bool{}
+		hdrSet := map[string]bool{}
 		var kfMin, kfMax float64
+		fpsMin, fpsMax := 0.0, 0.0
 		for i := range l {
 			e := &l[i]
 			// Ladder order / duplicate resolution checks.
@@ -185,6 +187,26 @@ func analyzeABR(s model.Snapshot) model.ABRReport {
 			}
 			if fam := abrCodecKey(e.Codec); fam != "" {
 				codecSet[fam] = true
+			}
+			if hdr := strings.ToUpper(strings.TrimSpace(e.HDR)); hdr != "" {
+				hdrSet[hdr] = true
+			}
+			if e.FPS > 0 {
+				if fpsMin == 0 || e.FPS < fpsMin {
+					fpsMin = e.FPS
+				}
+				if e.FPS > fpsMax {
+					fpsMax = e.FPS
+				}
+			}
+			if e.Failed > 0 || e.Errors > 0 {
+				add(model.SevWarn, "abr-rendition-health", key, label, e.VariantID,
+					fmt.Sprintf("%s: %d failed task(s) and %d validation error(s); this rung may be unavailable to players",
+						e.VariantName, e.Failed, e.Errors))
+			}
+			if (e.Segments > 0 || e.Bytes > 0) && (e.Width == 0 || e.Height == 0) {
+				add(model.SevInfo, "abr-no-resolution", key, label, e.VariantID,
+					fmt.Sprintf("%s: resolution not measured despite completed segments", e.VariantName))
 			}
 			if e.KeyframeInterval > 0 {
 				if kfMin == 0 || e.KeyframeInterval < kfMin {
@@ -215,6 +237,19 @@ func analyzeABR(s model.Snapshot) model.ABRReport {
 			sort.Strings(cs)
 			add(model.SevInfo, "abr-mixed-codec", key, label, "",
 				fmt.Sprintf("%s: ladder mixes codecs (%s)", label, strings.Join(cs, ", ")))
+		}
+		if len(hdrSet) > 1 {
+			var hs []string
+			for h := range hdrSet {
+				hs = append(hs, h)
+			}
+			sort.Strings(hs)
+			add(model.SevInfo, "abr-mixed-hdr", key, label, "",
+				fmt.Sprintf("%s: ladder mixes dynamic ranges (%s); playback may change tone mapping on switch", label, strings.Join(hs, ", ")))
+		}
+		if fpsMax > 0 && fpsMax-fpsMin > 0.5 {
+			add(model.SevInfo, "abr-variable-fps", key, label, "",
+				fmt.Sprintf("%s: frame rate varies %.0f–%.0ffps across rungs; switching changes cadence", label, fpsMin, fpsMax))
 		}
 		if kfMin > 0 && kfMax/kfMin > 1.6 {
 			add(model.SevInfo, "abr-keyframe", key, label, "",

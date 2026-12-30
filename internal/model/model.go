@@ -492,6 +492,9 @@ type ABRLadderEntry struct {
 	KeyframeInterval   float64 `json:"keyframe_interval,omitempty"`
 	KeyframeFirst      bool    `json:"keyframe_first,omitempty"`
 	Encrypted          bool    `json:"encrypted,omitempty"`
+	Failed             int     `json:"failed,omitempty"`
+	Errors             int     `json:"errors,omitempty"`
+	Warnings           int     `json:"warnings,omitempty"`
 }
 
 // ABRCheck is a ladder validation finding (warn/info).

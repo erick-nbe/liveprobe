@@ -176,3 +176,31 @@ func TestEngineABRMock(t *testing.T) {
 		t.Errorf("ABR ladder feature missing: abr=%+v features=%+v", snap.ABR, snap.Features)
 	}
 }
+
+func TestAnalyzeABRExtraHealthHDRAndFPS(t *testing.T) {
+	snap := model.Snapshot{
+		Variants: []model.VariantSnapshot{
+			{ID: "a", Name: "720p30 SDR", Kind: "video", Width: 1280, Height: 720, FPS: 30, VideoCodec: "avc1.64001f", HDR: "SDR", Declared: model.VariantSpec{Bandwidth: 1_000_000, Width: 1280, Height: 720, FrameRate: 30, Codecs: "avc1.64001f"}, Status: "done"},
+			{ID: "b", Name: "1080p60 HDR", Kind: "video", Width: 1920, Height: 1080, FPS: 60, VideoCodec: "hvc1.2.4.L150.90", HDR: "HDR10", Declared: model.VariantSpec{Bandwidth: 4_000_000, Width: 1920, Height: 1080, FrameRate: 60, Codecs: "hvc1"}, Failed: 2, Errors: 1, Valid: 2, Completed: 4, Status: "done"},
+			{ID: "c", Name: "unknown-based", Kind: "video", FPS: 30, VideoCodec: "avc1.640028", HDR: "SDR", Declared: model.VariantSpec{Bandwidth: 2_000_000, FrameRate: 30}, Status: "done"},
+		},
+		Segments: []model.SegmentResult{
+			abrSeg("a", int64(1_000_000*0.8*2/8), 2, 2.0),
+			abrSeg("b", int64(4_000_000*0.8*2/8), 2, 2.0),
+			abrSeg("c", int64(2_000_000*0.8*2/8), 2, 2.0),
+		},
+	}
+	rep := analyzeABR(snap)
+	codes := map[string]int{}
+	for _, c := range rep.Checks {
+		codes[c.Code]++
+	}
+	for _, want := range []string{"abr-rendition-health", "abr-mixed-hdr", "abr-variable-fps", "abr-no-resolution", "abr-mixed-codec"} {
+		if codes[want] == 0 {
+			t.Errorf("missing ABR check %q in %+v", want, rep.Checks)
+		}
+	}
+	if rep.Warnings == 0 || rep.Score >= 95 {
+		t.Errorf("extra factors should reduce score: %+v", rep)
+	}
+}
