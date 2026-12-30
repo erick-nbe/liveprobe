@@ -260,3 +260,67 @@ sprite_2.jpg
 		t.Errorf("second sprite=%+v", pl.Segments[2])
 	}
 }
+
+func TestParseContentSteeringMaster(t *testing.T) {
+	master := `#EXTM3U
+#EXT-X-VERSION:8
+#EXT-X-CONTENT-STEERING:SERVER-URI="steering/manifest.json?asset=abc",PATHWAY-ID="CDN-A"
+#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="aud",NAME="English",LANGUAGE="en",STABLE-RENDITION-ID="aud-en",URI="audio/en.m3u8"
+#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="aud",NAME="Spanish",LANGUAGE="es",STABLE-RENDITION-ID="aud-es",URI="audio/es.m3u8"
+#EXT-X-I-FRAME-STREAM-INF:BANDWIDTH=100000,RESOLUTION=640x360,CODECS="avc1.4d401e",PATHWAY-ID="CDN-A",STABLE-VARIANT-ID="iframe-hd",URI="iframe-a.m3u8"
+#EXT-X-STREAM-INF:BANDWIDTH=1000000,RESOLUTION=640x360,CODECS="avc1.4d401e,mp4a.40.2",AUDIO="aud",PATHWAY-ID="CDN-A",STABLE-VARIANT-ID="var-360"
+https://cdn-a.example/v360.m3u8?token=a
+#EXT-X-STREAM-INF:BANDWIDTH=3000000,RESOLUTION=1280x720,CODECS="avc1.64001f,mp4a.40.2",AUDIO="aud",PATHWAY-ID="CDN-B",STABLE-VARIANT-ID="var-720"
+https://cdn-b.example/v720.m3u8?token=b
+#EXT-X-STREAM-INF:BANDWIDTH=500000,RESOLUTION=426x240,CODECS="avc1.4d4015,mp4a.40.2",AUDIO="aud"
+https://default.example/v240.m3u8
+`
+	m, err := ParseMaster(master, "https://master.example/live/master.m3u8")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !IsMasterContent(master) {
+		t.Errorf("master with EXT-X-CONTENT-STEERING not detected")
+	}
+	if m.Steering == nil || m.Steering.ServerURI != "https://master.example/live/steering/manifest.json?asset=abc" || m.Steering.PathwayID != "CDN-A" {
+		t.Fatalf("steering=%+v", m.Steering)
+	}
+	if len(m.Variants) != 3 || len(m.IFrameVariants) != 1 || len(m.Media) != 2 {
+		t.Fatalf("parsed variants=%d iframe=%d media=%d", len(m.Variants), len(m.IFrameVariants), len(m.Media))
+	}
+	v0, v1, v2 := m.Variants[0], m.Variants[1], m.Variants[2]
+	if v0.PathwayID != "CDN-A" || v0.StableVariantID != "var-360" || v0.Pathway() != "CDN-A" {
+		t.Errorf("variant A=%+v", v0)
+	}
+	if v1.PathwayID != "CDN-B" || v1.StableVariantID != "var-720" {
+		t.Errorf("variant B=%+v", v1)
+	}
+	if v2.PathwayID != "" || v2.Pathway() != "." {
+		t.Errorf("default pathway variant=%+v pathway=%q", v2, v2.Pathway())
+	}
+	iv := m.IFrameVariants[0]
+	if iv.PathwayID != "CDN-A" || iv.StableVariantID != "iframe-hd" || iv.Pathway() != "CDN-A" {
+		t.Errorf("iframe=%+v", iv)
+	}
+	if m.Media[0].StableRenditionID != "aud-en" || m.Media[1].StableRenditionID != "aud-es" {
+		t.Errorf("media stable rendition IDs=%+v", m.Media)
+	}
+	// Inline data: URI must be preserved verbatim.
+	inline := "#EXTM3U\n#EXT-X-CONTENT-STEERING:SERVER-URI=\"data:application/json;base64,eyJWRVJTSU9OIjoxfQ==\"\n#EXT-X-STREAM-INF:BANDWIDTH=1000\nv.m3u8\n"
+	m2, err := ParseMaster(inline, "https://example.test/master.m3u8")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m2.Steering == nil || m2.Steering.ServerURI != "data:application/json;base64,eyJWRVJTSU9OIjoxfQ==" || m2.Steering.PathwayID != "" || m2.Variants[0].Pathway() != "." {
+		t.Errorf("inline steering=%+v variants=%+v", m2.Steering, m2.Variants)
+	}
+	// Steering tag inside a media playlist is ignored without unknown-tag noise.
+	media := "#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-CONTENT-STEERING:SERVER-URI=\"steer.json\"\n#EXT-X-TARGETDURATION:1\n#EXTINF:1.0,\nseg.ts\n#EXT-X-ENDLIST\n"
+	pl, err := ParseMedia(media, "https://example.test/media.m3u8", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(pl.UnknownTags) != 0 || len(pl.Segments) != 1 {
+		t.Errorf("media parse unknown=%v segs=%d", pl.UnknownTags, len(pl.Segments))
+	}
+}

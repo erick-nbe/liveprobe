@@ -240,30 +240,34 @@ type Media struct {
 
 // Variant is an EXT-X-STREAM-INF entry.
 type Variant struct {
-	URI            string
-	Bandwidth      int
-	AvgBandwidth   int
-	Width          int
-	Height         int
-	Resolution     string
-	FrameRate      float64
-	Codecs         string
-	Audio          string
-	Video          string
-	Subtitles      string
-	ClosedCaptions string
-	ProgramID      int
-	VideoRange     string
+	URI             string
+	Bandwidth       int
+	AvgBandwidth    int
+	Width           int
+	Height          int
+	Resolution      string
+	FrameRate       float64
+	Codecs          string
+	Audio           string
+	Video           string
+	Subtitles       string
+	ClosedCaptions  string
+	ProgramID       int
+	VideoRange      string
+	PathwayID       string
+	StableVariantID string
 }
 
 // IFrameVariant is EXT-X-I-FRAME-STREAM-INF.
 type IFrameVariant struct {
-	URI       string
-	Bandwidth int
-	Width     int
-	Height    int
-	Codecs    string
-	Video     string
+	URI             string
+	Bandwidth       int
+	Width           int
+	Height          int
+	Codecs          string
+	Video           string
+	PathwayID       string
+	StableVariantID string
 }
 
 // ImageVariant is EXT-X-IMAGE-STREAM-INF (Image Media Playlist spec v0.4).
@@ -278,6 +282,33 @@ type ImageVariant struct {
 	Video        string
 }
 
+// ContentSteering is EXT-X-CONTENT-STEERING in a multivariant playlist.
+type ContentSteering struct {
+	ServerURI string
+	PathwayID string
+	Raw       string
+}
+
+// DefaultPathwayID is the pathway attributed to Variant Streams that do not
+// carry a PATHWAY-ID attribute (HLS Content Steering spec: ".").
+const DefaultPathwayID = "."
+
+// Pathway returns the effective pathway ID of a Variant Stream.
+func (v Variant) Pathway() string {
+	if v.PathwayID == "" {
+		return DefaultPathwayID
+	}
+	return v.PathwayID
+}
+
+// Pathway returns the effective pathway ID of an I-frame Variant Stream.
+func (v IFrameVariant) Pathway() string {
+	if v.PathwayID == "" {
+		return DefaultPathwayID
+	}
+	return v.PathwayID
+}
+
 // Master is a parsed HLS master playlist.
 type Master struct {
 	Version             int
@@ -289,6 +320,7 @@ type Master struct {
 	Variants            []Variant
 	IFrameVariants      []IFrameVariant
 	ImageVariants       []ImageVariant
+	Steering            *ContentSteering
 	Defines             map[string]string
 	ImportedVars        map[string]string
 	BaseURL             string
@@ -303,7 +335,7 @@ func IsMasterContent(raw string) bool {
 	for _, line := range strings.Split(raw, "\n") {
 		line = strings.TrimSpace(line)
 		switch {
-		case strings.HasPrefix(line, "#EXT-X-STREAM-INF:"), strings.HasPrefix(line, "#EXT-X-I-FRAME-STREAM-INF:"), strings.HasPrefix(line, "#EXT-X-IMAGE-STREAM-INF:"):
+		case strings.HasPrefix(line, "#EXT-X-STREAM-INF:"), strings.HasPrefix(line, "#EXT-X-I-FRAME-STREAM-INF:"), strings.HasPrefix(line, "#EXT-X-IMAGE-STREAM-INF:"), strings.HasPrefix(line, "#EXT-X-CONTENT-STEERING:"):
 			hasStreamInf = true
 		case strings.HasPrefix(line, "#EXT-X-MEDIA:"):
 			hasMediaTag = true
@@ -523,12 +555,25 @@ func ParseMaster(raw, baseURL string) (*Master, error) {
 					Audio: attrs["AUDIO"], Video: attrs["VIDEO"], Subtitles: attrs["SUBTITLES"],
 					ClosedCaptions: attrs["CLOSED-CAPTIONS"], ProgramID: atoiDefault(attrs["PROGRAM-ID"], 0),
 					Resolution: attrs["RESOLUTION"], VideoRange: attrs["VIDEO-RANGE"],
+					PathwayID: Substitute(attrs["PATHWAY-ID"], vars), StableVariantID: Substitute(attrs["STABLE-VARIANT-ID"], vars),
 				}
 				v.Width, v.Height = parseResolution(attrs["RESOLUTION"])
 				pendingVariant = &v
+			case "#EXT-X-CONTENT-STEERING":
+				server := Substitute(attrs["SERVER-URI"], vars)
+				if server != "" && !strings.HasPrefix(strings.ToLower(server), "data:") {
+					server = Resolve(baseURL, server)
+				}
+				m.Steering = &ContentSteering{
+					ServerURI: server, PathwayID: Substitute(attrs["PATHWAY-ID"], vars), Raw: line,
+				}
 			case "#EXT-X-I-FRAME-STREAM-INF":
 				w, h := parseResolution(attrs["RESOLUTION"])
-				iv := IFrameVariant{Bandwidth: atoiDefault(attrs["BANDWIDTH"], 0), Width: w, Height: h, Codecs: attrs["CODECS"], Video: attrs["VIDEO"]}
+				iv := IFrameVariant{
+					Bandwidth: atoiDefault(attrs["BANDWIDTH"], 0), Width: w, Height: h,
+					Codecs: attrs["CODECS"], Video: attrs["VIDEO"],
+					PathwayID: Substitute(attrs["PATHWAY-ID"], vars), StableVariantID: Substitute(attrs["STABLE-VARIANT-ID"], vars),
+				}
 				if u := attrs["URI"]; u != "" {
 					iv.URI = Resolve(baseURL, Substitute(u, vars))
 				}
@@ -954,7 +999,7 @@ func ParseMedia(raw, baseURL string, importedVars map[string]string) (*MediaPlay
 			if !dup {
 				p.DateRanges = append(p.DateRanges, dr)
 			}
-		case "#EXT-X-SESSION-DATA", "#EXT-X-SESSION-KEY", "#EXT-X-STREAM-INF", "#EXT-X-MEDIA", "#EXT-X-I-FRAME-STREAM-INF", "#EXT-X-IMAGE-STREAM-INF":
+		case "#EXT-X-SESSION-DATA", "#EXT-X-SESSION-KEY", "#EXT-X-STREAM-INF", "#EXT-X-MEDIA", "#EXT-X-I-FRAME-STREAM-INF", "#EXT-X-IMAGE-STREAM-INF", "#EXT-X-CONTENT-STEERING":
 			// Master-only tags inside a media playlist are ignored.
 		default:
 			// Track unknown EXT tags for diagnostics, ignoring well-known ones.
@@ -1026,5 +1071,5 @@ var knownIgnoredTags = map[string]bool{
 	"#EXT-X-PART-INF": true, "#EXT-X-SERVER-CONTROL": true, "#EXT-X-DEFINE": true,
 	"#EXT-X-START": true, "#EXT-X-INDEPENDENT-SEGMENTS": true, "#EXT-X-I-FRAMES-ONLY": true,
 	"#EXT-X-GAP": true, "#EXT-X-BYTERANGE": true, "#EXTINF": true, "#EXT-X-INDEPENDENT-SEGMENTS:": true,
-	"#EXT-X-IMAGES-ONLY": true, "#EXT-X-TILES": true, "#EXT-X-IMAGE-STREAM-INF": true,
+	"#EXT-X-IMAGES-ONLY": true, "#EXT-X-TILES": true, "#EXT-X-IMAGE-STREAM-INF": true, "#EXT-X-CONTENT-STEERING": true,
 }
