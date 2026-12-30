@@ -1099,6 +1099,22 @@ func (e *Engine) analyzeResultLocked(vs *variantState, t *task, res *model.Segme
 					fmt.Sprintf("%s: playlist duration %.3fs vs measured %.3fs (Δ%.3fs)", name, res.DeclaredDuration, res.MediaDuration, diff))
 			}
 		}
+		// EXT-X-BITRATE must be within 90%-110% of the measured segment bitrate.
+		if t.declaredBitrateKbps > 0 && res.Valid && res.Bytes > 0 {
+			dur := res.MediaDuration
+			if dur <= 0 {
+				dur = res.DeclaredDuration
+			}
+			if dur > 0 {
+				measured := float64(res.Bytes) * 8 / dur / 1000
+				if !bitrateWithinTolerance(float64(t.declaredBitrateKbps), measured) {
+					e.addIssueLocked(model.SevWarn, "hls-spec-bitrate", vid, "latest",
+						fmt.Sprintf("%s: segment %s declares EXT-X-BITRATE %d kbps but measured %.1f kbps (outside 90%%-110%%)",
+							name, label, t.declaredBitrateKbps, measured))
+					e.setHLSValidationFeatureLocked()
+				}
+			}
+		}
 		// Declared vs measured codec/resolution/fps.
 		e.checkDeclaredLocked(vs, res)
 		// Timeline continuity (only for container-timed media).
@@ -1130,6 +1146,14 @@ var codecFamilyName = map[string]string{
 }
 
 func normalizeCodec(s string) string { return strings.ToLower(strings.TrimSpace(s)) }
+
+func bitrateWithinTolerance(declared, measured float64) bool {
+	if declared <= 0 || measured <= 0 {
+		return true
+	}
+	ratio := measured / declared
+	return ratio >= 0.9 && ratio <= 1.1
+}
 
 func (e *Engine) checkDeclaredLocked(vs *variantState, res *model.SegmentResult) {
 	s := &vs.snap

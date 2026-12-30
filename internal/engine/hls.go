@@ -1440,6 +1440,9 @@ func (r *hlsRunner) scheduleSegment(ctx context.Context, pl *hls.MediaPlaylist, 
 		return
 	}
 	t.declaredDur = seg.Duration
+	if seg.BitrateKbps > 0 && seg.ByteRange == nil {
+		t.declaredBitrateKbps = seg.BitrateKbps
+	}
 	t.discontinuity = seg.Discontinuity
 	t.pdt = seg.ProgramDateTime
 	t.live = live
@@ -2034,7 +2037,10 @@ func (e *Engine) hlsSpecIssuesLocked() (warns, infos int) {
 }
 
 func (e *Engine) setHLSValidationFeatureLocked() {
-	if !e.hls.liveSet && e.st.Stats.PlaylistFetches == 0 && e.hlsMaster == nil {
+	if e.protocol != "hls" {
+		return
+	}
+	if !e.hls.liveSet && e.hlsMaster == nil {
 		return
 	}
 	warns, infos := e.hlsSpecIssuesLocked()

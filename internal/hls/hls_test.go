@@ -191,6 +191,25 @@ func TestDateRanges(t *testing.T) {
 	}
 }
 
+func TestBitrateTagSkipsByteRangeSegments(t *testing.T) {
+	raw := "#EXTM3U\n#EXT-X-VERSION:4\n#EXT-X-TARGETDURATION:4\n#EXT-X-MEDIA-SEQUENCE:1\n" +
+		"#EXT-X-BITRATE:800\n#EXTINF:2.0,\nseg1.ts\n" +
+		"#EXTINF:2.0,\n#EXT-X-BYTERANGE:100@500\nseg2.ts\n" +
+		"#EXTINF:2.0,\nseg3.ts\n" +
+		"#EXT-X-BITRATE:1200\n#EXTINF:2.0,\nseg4.ts\n#EXT-X-ENDLIST\n"
+	pl, err := ParseMedia(raw, "https://example.test/live.m3u8", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(pl.Segments) != 4 {
+		t.Fatalf("segments=%d", len(pl.Segments))
+	}
+	if pl.Segments[0].BitrateKbps != 800 || pl.Segments[1].BitrateKbps != 0 || pl.Segments[2].BitrateKbps != 800 || pl.Segments[3].BitrateKbps != 1200 {
+		t.Errorf("bitrate assignment=%d,%d,%d,%d want 800,0,800,1200",
+			pl.Segments[0].BitrateKbps, pl.Segments[1].BitrateKbps, pl.Segments[2].BitrateKbps, pl.Segments[3].BitrateKbps)
+	}
+}
+
 func TestVariableSubstitutionInAttributes(t *testing.T) {
 	master := "#EXTM3U\n#EXT-X-VERSION:8\n" +
 		"#EXT-X-DEFINE:NAME=\"audio\",VALUE=\"aud\"\n" +

@@ -28,31 +28,32 @@ type encSpec struct {
 
 // task is a unit of download work.
 type task struct {
-	id              string
-	variantID       string
-	variantName     string
-	kind            string // init, segment, part, prefetch, index
-	seq             int64
-	partIndex       int
-	order           float64
-	url             string
-	rangeHdr        string
-	declaredDur     float64
-	discontinuity   bool
-	pdt             time.Time
-	live            bool
-	isHint          bool
-	independentPart bool
-	iframe          bool
-	hint            string
-	init            *media.InitData
-	enc             *encSpec
-	latencyMs       float64
-	holdBack        float64 // HLS hold-back seconds for live latency estimate
-	headerEnc       string  // encryption method declared even if unsupported
-	preview         bool    // resource is an image/thumbnail candidate for preview
-	previewText     bool    // resource is a subtitle/text candidate for preview
-	tile            string  // optional COLSxROWS thumbnail tile layout
+	id                  string
+	variantID           string
+	variantName         string
+	kind                string // init, segment, part, prefetch, index
+	seq                 int64
+	partIndex           int
+	order               float64
+	url                 string
+	rangeHdr            string
+	declaredDur         float64
+	declaredBitrateKbps int
+	discontinuity       bool
+	pdt                 time.Time
+	live                bool
+	isHint              bool
+	independentPart     bool
+	iframe              bool
+	hint                string
+	init                *media.InitData
+	enc                 *encSpec
+	latencyMs           float64
+	holdBack            float64 // HLS hold-back seconds for live latency estimate
+	headerEnc           string  // encryption method declared even if unsupported
+	preview             bool    // resource is an image/thumbnail candidate for preview
+	previewText         bool    // resource is a subtitle/text candidate for preview
+	tile                string  // optional COLSxROWS thumbnail tile layout
 }
 
 type taskResult struct {

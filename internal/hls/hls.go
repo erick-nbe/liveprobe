@@ -797,10 +797,15 @@ func ParseMedia(raw, baseURL string, importedVars map[string]string) (*MediaPlay
 		if !strings.HasPrefix(line, "#") {
 			// Segment URI line.
 			uri := Resolve(baseURL, Substitute(line, vars))
+			bitrateKbps := currentBitrate
+			if pendingBR != nil {
+				// EXT-X-BITRATE does not apply to segments with EXT-X-BYTERANGE.
+				bitrateKbps = 0
+			}
 			seg := Segment{
 				URI: uri, Duration: pendingDuration, Title: pendingTitle, Sequence: msn,
 				Discontinuity: pendingDisc, ByteRange: rangeFor(uri, pendingBR),
-				Map: cloneMap(currentMap), Key: cloneKey(currentKey), BitrateKbps: currentBitrate,
+				Map: cloneMap(currentMap), Key: cloneKey(currentKey), BitrateKbps: bitrateKbps,
 				Gap: pendingGap, Tiles: pendingTiles,
 			}
 			// Attach pending parts (for this MSN).

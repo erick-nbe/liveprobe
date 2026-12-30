@@ -211,3 +211,72 @@ func TestSetHLSViolationsLockedReplacesPerVariant(t *testing.T) {
 		t.Errorf("unrelated issues lost: %s", joined)
 	}
 }
+
+func TestHLSBitrateWithinTolerance(t *testing.T) {
+	cases := []struct {
+		declared, measured float64
+		want               bool
+	}{
+		{1000, 900, true}, {1000, 1100, true}, {1000, 899.9, false}, {1000, 1100.1, false},
+		{0, 500, true}, {1000, 0, true}, {500, 499.9, true},
+	}
+	for _, tc := range cases {
+		if got := bitrateWithinTolerance(tc.declared, tc.measured); got != tc.want {
+			t.Errorf("bitrateWithinTolerance(%v,%v)=%v want %v", tc.declared, tc.measured, got, tc.want)
+		}
+	}
+}
+
+func TestHLSEngineBitrateMismatch(t *testing.T) {
+	bad := `#EXTM3U
+#EXT-X-VERSION:4
+#EXT-X-TARGETDURATION:1
+#EXT-X-MEDIA-SEQUENCE:1
+#EXT-X-BITRATE:1
+#EXTINF:1.0,
+seg1.ts
+#EXT-X-ENDLIST
+`
+	srv := serveHLSFixtures(t, engineValidHLSMaster, bad)
+	defer srv.Close()
+	cfg := DefaultConfig()
+	cfg.URL = srv.URL + "/media.m3u8"
+	cfg.Segments = 1
+	cfg.Concurrency = 2
+	eng := New(cfg)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	eng.Start(ctx)
+	eng.Wait()
+	snap := eng.Snapshot()
+	if snap.Status != "complete" || snap.Error != "" {
+		t.Fatalf("status=%s err=%s issues=%+v", snap.Status, snap.Error, snap.Issues)
+	}
+	found := false
+	for _, is := range snap.Issues {
+		if is.Code == "hls-spec-bitrate" && is.Severity == model.SevWarn && strings.Contains(is.Message, "EXT-X-BITRATE 1 kbps") && strings.Contains(is.Message, "outside 90%-110%") {
+			found = true
+		}
+	}
+	if !found {
+		t.Errorf("missing hls-spec-bitrate mismatch issue: %+v", snap.Issues)
+	}
+	featWarn := false
+	for _, f := range snap.Features {
+		if f.Name == "HLS validation" && f.Status == "warn" {
+			featWarn = true
+		}
+	}
+	if !featWarn {
+		t.Errorf("HLS validation feature not warn: %+v", snap.Features)
+	}
+	confWarn := false
+	for _, c := range snap.Conformance.Checks {
+		if c.ID == "hls.playlist-structure" && c.Status == "warn" && strings.Contains(c.Detail, "hls-spec-bitrate") {
+			confWarn = true
+		}
+	}
+	if !confWarn {
+		t.Errorf("hls.playlist-structure not warn for bitrate mismatch: %+v", snap.Conformance.Checks)
+	}
+}
