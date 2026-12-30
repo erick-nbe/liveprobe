@@ -71,12 +71,78 @@ func dvbWellFormedFragment(s string) bool {
 	}
 }
 
-func dvbSCTEBinaryOK(inner string) bool {
+type dvbBitReader struct {
+	data   []byte
+	bitPos int
+}
+
+func (r *dvbBitReader) read(n int) (uint64, bool) {
+	if n < 0 || r.bitPos+n > len(r.data)*8 {
+		return 0, false
+	}
+	var v uint64
+	for i := 0; i < n; i++ {
+		idx := r.bitPos >> 3
+		bit := uint(7 - (r.bitPos & 7))
+		v = (v << 1) | uint64((r.data[idx]>>bit)&1)
+		r.bitPos++
+	}
+	return v, true
+}
+
+func (r *dvbBitReader) skip(n int) bool {
+	if n < 0 || r.bitPos+n > len(r.data)*8 {
+		return false
+	}
+	r.bitPos += n
+	return true
+}
+
+// dvbCheckSCTE35Section validates the binary SCTE-35 splice_info_section
+// structure (ANSI/SCTE 35 9.6): table_id 0xFC, section_length bounds and a
+// splice_command_length (0xFFF when unknown) that leaves room for the fixed
+// header fields, descriptor_loop_length and CRC_32.
+func dvbCheckSCTE35Section(section []byte) string {
+	r := &dvbBitReader{data: section}
+	id, ok := r.read(8)
+	if !ok {
+		return "truncated table_id"
+	}
+	if id != 0xfc {
+		return fmt.Sprintf("table_id 0x%02x, not 0xfc", id)
+	}
+	if _, ok := r.read(4); !ok {
+		return "truncated section flags"
+	}
+	length, ok := r.read(12)
+	if !ok {
+		return "truncated section_length"
+	}
+	if !r.skip(8 + 1 + 6 + 33 + 8 + 12) {
+		return "truncated header"
+	}
+	cmdLen, ok := r.read(12)
+	if !ok {
+		return "truncated header"
+	}
+	if int(length)+3 > len(section) {
+		return fmt.Sprintf("section_length %d, but only %d bytes", length, len(section)-3)
+	}
+	if length < 17 {
+		return fmt.Sprintf("section_length %d is too small for the fixed fields and CRC_32", length)
+	}
+	if cmdLen != 0xfff && cmdLen > length-17 {
+		return fmt.Sprintf("splice_command_length %d exceeds the section", cmdLen)
+	}
+	return ""
+}
+
+func dvbSCTEBinaryError(inner string) string {
 	dec := xml.NewDecoder(strings.NewReader("<root>" + inner + "</root>"))
 	inSignal := false
 	inBinary := false
-	found := false
 	var buf strings.Builder
+	var payload string
 	for {
 		tok, err := dec.Token()
 		if err != nil {
@@ -98,24 +164,29 @@ func dvbSCTEBinaryOK(inner string) bool {
 		case xml.EndElement:
 			if t.Name.Local == "Binary" && inBinary {
 				inBinary = false
-				clean := strings.Map(func(r rune) rune {
+				payload = strings.Map(func(r rune) rune {
 					if unicode.IsSpace(r) {
 						return -1
 					}
 					return r
 				}, buf.String())
-				if clean != "" {
-					if _, err := base64.StdEncoding.DecodeString(clean); err == nil {
-						found = true
-					}
-				}
 			}
 			if t.Name.Local == "Signal" {
 				inSignal = false
 			}
 		}
 	}
-	return found
+	if payload == "" {
+		return "missing SCTE-35 Signal/Binary element"
+	}
+	section, err := base64.StdEncoding.DecodeString(payload)
+	if err != nil {
+		return "SCTE-35 Binary is not valid base64: " + err.Error()
+	}
+	if msg := dvbCheckSCTE35Section(section); msg != "" {
+		return "SCTE-35 splice_info_section: " + msg
+	}
+	return ""
 }
 
 func dvbAudioSignature(as *valAdaptationSet) []string {
@@ -164,7 +235,7 @@ func dvbParseWidthHeight(w, h string) (int64, int64, bool) {
 	return wi, hi, okW && okH && wi > 0 && hi > 0
 }
 
-func validateDVBDashExtended(c *vcollector, mpd *valMPD, rawLen int) {
+func validateDVBDashExtended(c *vcollector, mpd *valMPD, rawLen int, docURL string) {
 	if mpd == nil || !strings.Contains(mpd.Profiles, dvbProfileURN) {
 		return
 	}
@@ -226,6 +297,7 @@ func validateDVBDashExtended(c *vcollector, mpd *valMPD, rawLen int) {
 		}
 	}
 	dynamic := strings.EqualFold(strings.TrimSpace(mpd.Type), "dynamic")
+	httpsDoc := strings.HasPrefix(strings.ToLower(strings.TrimSpace(docURL)), "https://")
 
 	for pi := range mpd.Periods {
 		p := &mpd.Periods[pi]
@@ -233,8 +305,8 @@ func validateDVBDashExtended(c *vcollector, mpd *valMPD, rawLen int) {
 		if len(p.AdaptationSets) > 16 {
 			c.add("dvb-profile", fmt.Sprintf("%s: DVB-DASH allows at most 16 AdaptationSets (got %d)", pc, len(p.AdaptationSets)))
 		}
-		// Audio bandwidth share advisory (11.3.0).
-		var minVideo, maxAudio, minText int64
+		// Audio bandwidth share advisory (11.3.0) and TLS bitrate advisory (10.2).
+		var minVideo, maxAudio, minText, maxVideo, maxText int64
 		haveVideo, haveAudio, haveText := false, false, false
 		var periodFrameRate float64
 		for ai := range p.AdaptationSets {
@@ -247,16 +319,25 @@ func validateDVBDashExtended(c *vcollector, mpd *valMPD, rawLen int) {
 				switch strings.ToLower(strings.TrimSpace(as.ContentType)) {
 				case "video":
 					if !haveVideo || bw < minVideo {
-						minVideo, haveVideo = bw, true
+						minVideo = bw
 					}
+					if !haveVideo || bw > maxVideo {
+						maxVideo = bw
+					}
+					haveVideo = true
 				case "audio":
 					if !haveAudio || bw > maxAudio {
-						maxAudio, haveAudio = bw, true
+						maxAudio = bw
 					}
+					haveAudio = true
 				case "text":
 					if !haveText || bw < minText {
-						minText, haveText = bw, true
+						minText = bw
 					}
+					if !haveText || bw > maxText {
+						maxText = bw
+					}
+					haveText = true
 				}
 			}
 			if fr := ParseFrameRate(strings.TrimSpace(as.FrameRate)); fr > 0 && periodFrameRate == 0 {
@@ -277,6 +358,18 @@ func validateDVBDashExtended(c *vcollector, mpd *valMPD, rawLen int) {
 			}
 			if total > 0 && float64(maxAudio)/total > 0.2 {
 				c.add("dvb-profile", fmt.Sprintf("%s: audio %d bit/s is %.0f%% of total %d bit/s with the lowest video bandwidth (DVB-DASH recommends <=20%%)", pc, maxAudio, 100*float64(maxAudio)/total, int64(total)))
+			}
+		}
+		if httpsDoc {
+			total := uint64(maxVideo) + uint64(maxAudio) + uint64(maxText)
+			for _, limit := range []struct {
+				bps  uint64
+				desc string
+			}{{51_000_000, "UHD HFR terminals"}, {39_000_000, "UHD terminals"}, {12_000_000, "terminals without UHD"}} {
+				if total > limit.bps {
+					c.add("dvb-profile", fmt.Sprintf("%s: highest total bandwidth %d bit/s (%d video + %d audio + %d text) exceeds what %s handle over TLS (%d bit/s)", pc, total, maxVideo, maxAudio, maxText, limit.desc, limit.bps))
+					break
+				}
 			}
 		}
 		// Events (9.1.2.1 TV-Anytime, 9.1.9 SCTE-35).
@@ -323,8 +416,8 @@ func validateDVBDashExtended(c *vcollector, mpd *valMPD, rawLen int) {
 					if strings.TrimSpace(ev.ContentEncoding) != "" {
 						c.add("dvb-profile", pc+" EventStream: SCTE-35 Event must not use @contentEncoding")
 					}
-					if !dvbSCTEBinaryOK(ev.InnerXML) {
-						c.add("dvb-profile", pc+" EventStream: SCTE-35 Event must carry a base64 Signal/Binary payload")
+					if msg := dvbSCTEBinaryError(ev.InnerXML); msg != "" {
+						c.add("dvb-profile", pc+" EventStream: "+msg)
 					}
 				}
 			}

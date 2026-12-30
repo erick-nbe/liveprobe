@@ -70,6 +70,7 @@ type variantState struct {
 	bpsSmooth       float64
 	// protocol specific runner state
 	declaredCodecs string
+	cmafProfile    bool
 }
 
 type tlPoint struct {
@@ -1080,6 +1081,8 @@ func (e *Engine) analyzeResultLocked(vs *variantState, t *task, res *model.Segme
 		}
 		break
 	}
+	// CMAF profile media-level checks (ftyp/styp brands and sidx semantics).
+	e.checkCMAFMediaLocked(vs, res, initData)
 	// Segment-level checks.
 	isFull := res.Kind == model.KindSegment || res.Kind == model.KindPrefetch
 	if isFull {

@@ -545,6 +545,7 @@ func (ds *dashState) ensureVariant(e *Engine, rep dash.Representation) *dashVari
 		name = fmt.Sprintf("%s (%d)", base, n)
 	}
 	vs := newVariantState(vid, name, "dash", rep.Kind, rep.BaseURL)
+	vs.cmafProfile = strings.Contains(rep.Profiles, "urn:mpeg:dash:profile:cmaf:2019")
 	vs.snap.PlaylistURL = ds.mpdURL
 	vs.snap.Live = ds.doc.Dynamic
 	if ds.doc.Dynamic {

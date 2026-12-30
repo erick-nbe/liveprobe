@@ -89,6 +89,13 @@ type MP4Incremental struct {
 	moofs             int
 	truns             int
 	sidxCount         int
+	sidxRefs          int
+	sidxBadRefType    int
+	sidxNotSAP        int
+	sidxBadSAPType    int
+	sidxBadSAPDelta   int
+	sidxRefID         uint32
+	sidxTimescale     uint32
 	emsgCount         int
 	emsgDetails       []string
 	prftCount         int
@@ -1385,10 +1392,32 @@ func (m *MP4Incremental) parseHEVCSample(tr *MP4Track, data []byte) (key, parsed
 }
 
 func (m *MP4Incremental) parseSidx(b Box) {
-	if _, ok := ParseSidxBox(b.Data); ok {
-		m.sidxCount++
-	} else {
+	info, ok := ParseSidxBox(b.Data)
+	if !ok {
 		m.warnOnce("invalid sidx box")
+		return
+	}
+	m.sidxCount++
+	if m.sidxRefID == 0 {
+		m.sidxRefID = info.ReferenceID
+	}
+	if m.sidxTimescale == 0 {
+		m.sidxTimescale = info.Timescale
+	}
+	m.sidxRefs += len(info.References)
+	for _, ref := range info.References {
+		if ref.Type != 0 {
+			m.sidxBadRefType++
+		}
+		if !ref.StartsWithSAP {
+			m.sidxNotSAP++
+		}
+		if ref.SAPType != 1 && ref.SAPType != 2 {
+			m.sidxBadSAPType++
+		}
+		if ref.SAPDelta != 0 {
+			m.sidxBadSAPDelta++
+		}
 	}
 }
 
@@ -1582,12 +1611,20 @@ func (m *MP4Incremental) Finish(res *model.SegmentResult) {
 		brand = m.init.MajorBrand
 	}
 	res.Brand = brand
+	res.Brands = append([]string(nil), m.brands...)
 	res.BoxCount = m.boxCount
 	res.TopBoxes = strings.Join(m.topBoxes, " ")
 	res.Moofs = m.moofs
 	res.Fragments = m.moofs
 	res.Truns = m.truns
 	res.SidxCount = m.sidxCount
+	res.SidxRefs = m.sidxRefs
+	res.SidxBadRefType = m.sidxBadRefType
+	res.SidxNotSAP = m.sidxNotSAP
+	res.SidxBadSAPType = m.sidxBadSAPType
+	res.SidxBadSAPDelta = m.sidxBadSAPDelta
+	res.SidxRefID = m.sidxRefID
+	res.SidxTimescale = m.sidxTimescale
 	res.EmsgCount = m.emsgCount
 	res.PRFTCount = m.prftCount
 	res.PRFTCount = m.prftCount

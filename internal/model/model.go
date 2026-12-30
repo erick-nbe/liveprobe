@@ -223,20 +223,28 @@ type SegmentResult struct {
 	Streaming   bool      `json:"streaming"` // transfer was chunked / progressive
 	WireKnown   bool      `json:"wire_known"`
 
-	Valid         bool    `json:"valid"`
-	Container     string  `json:"container,omitempty"`
-	Mime          string  `json:"mime,omitempty"`
-	Brand         string  `json:"brand,omitempty"`
-	TopBoxes      string  `json:"top_boxes,omitempty"`
-	BoxCount      int     `json:"box_count,omitempty"`
-	Fragments     int     `json:"fragments,omitempty"`
-	Moofs         int     `json:"moofs,omitempty"`
-	Truns         int     `json:"truns,omitempty"`
-	SidxCount     int     `json:"sidx_count,omitempty"`
-	PRFTCount     int     `json:"prft_count,omitempty"`
-	EmsgCount     int     `json:"emsg_count,omitempty"`
-	PRFTAgeMs     float64 `json:"prft_age_ms,omitempty"`
-	LiveLatencyMs float64 `json:"live_latency_ms,omitempty"`
+	Valid           bool     `json:"valid"`
+	Container       string   `json:"container,omitempty"`
+	Mime            string   `json:"mime,omitempty"`
+	Brand           string   `json:"brand,omitempty"`
+	Brands          []string `json:"brands,omitempty"`
+	TopBoxes        string   `json:"top_boxes,omitempty"`
+	BoxCount        int      `json:"box_count,omitempty"`
+	Fragments       int      `json:"fragments,omitempty"`
+	Moofs           int      `json:"moofs,omitempty"`
+	Truns           int      `json:"truns,omitempty"`
+	SidxCount       int      `json:"sidx_count,omitempty"`
+	SidxRefs        int      `json:"sidx_refs,omitempty"`
+	SidxBadRefType  int      `json:"sidx_bad_ref_type,omitempty"`
+	SidxNotSAP      int      `json:"sidx_not_sap,omitempty"`
+	SidxBadSAPType  int      `json:"sidx_bad_sap_type,omitempty"`
+	SidxBadSAPDelta int      `json:"sidx_bad_sap_delta,omitempty"`
+	SidxRefID       uint32   `json:"sidx_ref_id,omitempty"`
+	SidxTimescale   uint32   `json:"sidx_timescale,omitempty"`
+	PRFTCount       int      `json:"prft_count,omitempty"`
+	EmsgCount       int      `json:"emsg_count,omitempty"`
+	PRFTAgeMs       float64  `json:"prft_age_ms,omitempty"`
+	LiveLatencyMs   float64  `json:"live_latency_ms,omitempty"`
 
 	Tracks          []Track `json:"tracks,omitempty"`
 	SampleCount     int     `json:"sample_count,omitempty"`

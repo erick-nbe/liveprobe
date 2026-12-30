@@ -301,6 +301,8 @@ type Representation struct {
 	Resync                 []Resync
 	InbandEvents           []InbandEventStream
 	ThumbnailTile          string
+	Profiles               string
+	ContainerProfiles      string
 	Encrypted              bool
 }
 
@@ -654,6 +656,7 @@ type rawProgramInformation struct {
 type rawAdaptationSet struct {
 	ID                      string                         `xml:"id,attr"`
 	Profiles                string                         `xml:"profiles,attr"`
+	ContainerProfiles       string                         `xml:"containerProfiles,attr"`
 	Par                     string                         `xml:"par,attr"`
 	MinWidth                string                         `xml:"minWidth,attr"`
 	MaxWidth                string                         `xml:"maxWidth,attr"`
@@ -704,6 +707,7 @@ type rawAdaptationSet struct {
 type rawRepresentation struct {
 	ID                     string                         `xml:"id,attr"`
 	Profiles               string                         `xml:"profiles,attr"`
+	ContainerProfiles      string                         `xml:"containerProfiles,attr"`
 	Href                   string                         `xml:"http://www.w3.org/1999/xlink href,attr"`
 	Actuate                string                         `xml:"http://www.w3.org/1999/xlink actuate,attr"`
 	XLinkType              string                         `xml:"http://www.w3.org/1999/xlink type,attr"`
@@ -1489,6 +1493,8 @@ func ParseWithOptions(data []byte, docURL string, opts ParseOptions) (*MPD, erro
 					SAR:          firstNonEmpty(rr.SAR, ra.SAR),
 					SampleRate:   atoi(rr.AudioSamplingRate), QualityRanking: atoi(rr.QualityRanking),
 					ScanType: rr.ScanType, ContentType: ct,
+					Profiles:          effectiveProfileValue(rr.Profiles, ra.Profiles, m.Profiles),
+					ContainerProfiles: strings.TrimSpace(firstNonEmpty(rr.ContainerProfiles, ra.ContainerProfiles)),
 				}
 				rep.Roles = mergeDescriptors(aRoles, convertDescriptors(rr.Roles))
 				rep.Accessibility = mergeDescriptors(aAccess, convertDescriptors(rr.Accessibility))

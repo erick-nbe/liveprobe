@@ -979,3 +979,66 @@ func TestLCEVCEnhancementParserEdgeCases(t *testing.T) {
 		t.Errorf("counters after mismatch=%+v", m)
 	}
 }
+
+func TestMP4BrandsAndSidxAggregates(t *testing.T) {
+	// ondemand.mp4 has ftyp brands and a 4-reference sidx with SAP_type 0.
+	data, err := os.ReadFile("../engine/testdata/fmp4/ondemand.mp4")
+	if err != nil {
+		t.Skip("fixture missing:", err)
+	}
+	init := ParseInitFile(data[:771])
+	inc := NewIncremental(init, "mp4")
+	inc.Feed(data)
+	res := &model.SegmentResult{}
+	inc.Finish(res)
+	if !res.Valid || len(res.Brands) == 0 {
+		t.Fatalf("ondemand parse failed: valid=%v brands=%v", res.Valid, res.Brands)
+	}
+	hasBrand := func(want string) bool {
+		for _, b := range res.Brands {
+			if b == want {
+				return true
+			}
+		}
+		return false
+	}
+	for _, want := range []string{"iso5", "iso6", "mp41"} {
+		if !hasBrand(want) {
+			t.Errorf("Brands=%v missing %q", res.Brands, want)
+		}
+	}
+	if res.SidxCount != 1 || res.SidxRefs != 4 || res.SidxBadSAPType != 4 || res.SidxNotSAP != 0 ||
+		res.SidxBadRefType != 0 || res.SidxBadSAPDelta != 0 || res.SidxRefID != 1 || res.SidxTimescale != 12800 {
+		t.Errorf("ondemand sidx aggregates wrong: count=%d refs=%d badRefType=%d notSAP=%d badSAPType=%d badSAPDelta=%d refID=%d timescale=%d",
+			res.SidxCount, res.SidxRefs, res.SidxBadRefType, res.SidxNotSAP, res.SidxBadSAPType, res.SidxBadSAPDelta, res.SidxRefID, res.SidxTimescale)
+	}
+
+	// aes_cbc_seg.m4s has styp brands msdh/msix and a CMAF-valid sidx reference.
+	initData, err := os.ReadFile("../engine/testdata/fmp4/aes_cbc_init.mp4")
+	if err != nil {
+		t.Skip("fixture missing:", err)
+	}
+	seg, err := os.ReadFile("../engine/testdata/fmp4/aes_cbc_seg.m4s")
+	if err != nil {
+		t.Skip("fixture missing:", err)
+	}
+	id := ParseInitFile(initData)
+	inc2 := NewIncremental(id, "mp4")
+	inc2.Feed(seg)
+	res2 := &model.SegmentResult{}
+	inc2.Finish(res2)
+	if !res2.Valid || len(res2.Brands) == 0 {
+		t.Fatalf("segment parse failed: valid=%v brands=%v", res2.Valid, res2.Brands)
+	}
+	found := map[string]bool{}
+	for _, b := range res2.Brands {
+		found[b] = true
+	}
+	if !found["msdh"] || !found["msix"] {
+		t.Errorf("segment Brands=%v want msdh/msix", res2.Brands)
+	}
+	if res2.SidxCount != 1 || res2.SidxRefs != 1 || res2.SidxBadRefType != 0 || res2.SidxNotSAP != 0 || res2.SidxBadSAPType != 0 || res2.SidxBadSAPDelta != 0 || res2.SidxRefID != 1 || res2.SidxTimescale != 25000 {
+		t.Errorf("segment sidx aggregates wrong: count=%d refs=%d badRefType=%d notSAP=%d badSAPType=%d badSAPDelta=%d refID=%d timescale=%d",
+			res2.SidxCount, res2.SidxRefs, res2.SidxBadRefType, res2.SidxNotSAP, res2.SidxBadSAPType, res2.SidxBadSAPDelta, res2.SidxRefID, res2.SidxTimescale)
+	}
+}

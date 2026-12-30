@@ -48,3 +48,17 @@ func TestValidateCMAFProfileRules(t *testing.T) {
 		})
 	}
 }
+
+func TestParseCMAFRepresentationProfiles(t *testing.T) {
+	doc := mustParseDashValidate(t, cmafTestMPD(cmafTestAS(`containerProfiles="cmf2 cfhd"`, cmafTestTemplate+cmafTestRep)))
+	if len(doc.Reps) != 1 {
+		t.Fatalf("reps=%d", len(doc.Reps))
+	}
+	rep := doc.Reps[0]
+	if !strings.Contains(rep.Profiles, cmafProfileURN) {
+		t.Errorf("Representation.Profiles=%q missing CMAF profile", rep.Profiles)
+	}
+	if rep.ContainerProfiles != "cmf2 cfhd" {
+		t.Errorf("Representation.ContainerProfiles=%q want cmf2 cfhd", rep.ContainerProfiles)
+	}
+}

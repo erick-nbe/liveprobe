@@ -1350,7 +1350,7 @@ func Validate(doc *MPD) []Violation {
 	validateExtendedDescriptors(c, &vmpd)
 	validateDASHIFRules(c, &vmpd)
 	validateHbbTVDVBWaveRules(c, &vmpd)
-	validateDVBDashExtended(c, &vmpd, len(doc.Raw))
+	validateDVBDashExtended(c, &vmpd, len(doc.Raw), doc.DocURL)
 	validateISOProfileRules(c, &vmpd)
 	validateCMAFProfileRules(c, &vmpd)
 

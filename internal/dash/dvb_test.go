@@ -81,8 +81,10 @@ func TestValidateDVBDashExtendedRules(t *testing.T) {
 			return dvbTestMPD(`<Period id="p0" start="PT0S" duration="PT4S"><EventStream schemeIdUri="urn:scte:scte35:2014:xml+bin" ` + attrs + `>` + inner + `</EventStream>` + dvbTestVideoAS + dvbTestAudioAS + `</Period>`)
 		}
 		check("scte35-invalid", scte(`timescale="90000" value="bad"`, `<Event presentationTime="0" duration="4294967295" messageData="x"><Signal xmlns="urn:scte:scte35:2014:xml+bin"><Binary>not-base64!</Binary></Signal></Event>`), true)
-		check("scte35-valid", scte(`timescale="90000"`, `<Event presentationTime="0" duration="9000"><Signal xmlns="urn:scte:scte35:2014:xml+bin"><Binary>AAAA</Binary></Signal></Event>`), false)
-		check("scte35-timescale-not-frame-multiple", scte(`timescale="1000"`, `<Event presentationTime="0" duration="9000"><Signal xmlns="urn:scte:scte35:2014:xml+bin"><Binary>AAAA</Binary></Signal></Event>`), true)
+		check("scte35-valid", scte(`timescale="90000"`, `<Event presentationTime="0" duration="9000"><Signal xmlns="urn:scte:scte35:2014:xml+bin"><Binary>/DARAAAAAAAAAAAAAAAAAAAAAAA=</Binary></Signal></Event>`), false)
+		check("scte35-bad-table-id", scte(`timescale="90000"`, `<Event presentationTime="0" duration="9000"><Signal xmlns="urn:scte:scte35:2014:xml+bin"><Binary>/TARAAAAAAAAAAAAAAAAAAAAAAA=</Binary></Signal></Event>`), true)
+		check("scte35-section-too-short", scte(`timescale="90000"`, `<Event presentationTime="0" duration="9000"><Signal xmlns="urn:scte:scte35:2014:xml+bin"><Binary>/DAFAAAAAAAAAAAAAAAAAAAAAAA=</Binary></Signal></Event>`), true)
+		check("scte35-timescale-not-frame-multiple", scte(`timescale="1000"`, `<Event presentationTime="0" duration="9000"><Signal xmlns="urn:scte:scte35:2014:xml+bin"><Binary>/DARAAAAAAAAAAAAAAAAAAAAAAA=</Binary></Signal></Event>`), true)
 	})
 	t.Run("reporting-utc-limits", func(t *testing.T) {
 		reporting := func(url, prob string) string {
@@ -98,6 +100,22 @@ func TestValidateDVBDashExtendedRules(t *testing.T) {
 		check("dynamic-missing-utctiming", dashProfileMPD(dvbTestLiveProfiles, dynAttrs, dynBody), true)
 		check("dynamic-with-utctiming", dashProfileMPD(dvbTestLiveProfiles, dynAttrs, dynBody+`<UTCTiming schemeIdUri="urn:mpeg:dash:utc:http-iso:2014" value="https://time.example/"/>`), false)
 		check("minimum-update-period-short", dashProfileMPD(dvbTestLiveProfiles, `type="static" minimumUpdatePeriod="PT0.5S"`, dynBody), true)
+		// TLS bitrate advisory (DVB 10.2) only fires for HTTPS manifests.
+		bwBase := dvbTestMPD(dvbTestPeriod(dvbTestVideoAS + dvbTestAudioAS))
+		withVideoBW := func(v int) string {
+			return strings.Replace(bwBase, `bandwidth="300000"`, `bandwidth="`+strconv.Itoa(v)+`"`, 1)
+		}
+		check("tls-bitrate-below-limit", withVideoBW(10_000_000), false)
+		check("tls-bitrate-over-12m", withVideoBW(12_100_000), true)
+		check("tls-bitrate-over-39m", withVideoBW(39_100_000), true)
+		check("tls-bitrate-over-51m", withVideoBW(51_100_000), true)
+		httpDoc, err := Parse([]byte(withVideoBW(60_000_000)), "http://example.test/manifest.mpd")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if vs := Validate(httpDoc); dashHasViolation(vs, "dvb-profile") {
+			t.Errorf("http manifest triggered TLS bitrate advisory: %s", dashViolationSummary(vs))
+		}
 		var many strings.Builder
 		many.WriteString(`<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" type="static" mediaPresentationDuration="PT65S" minBufferTime="PT2S" profiles="` + dvbTestLiveProfiles + `">`)
 		for i := 0; i < 65; i++ {
@@ -131,4 +149,32 @@ func TestValidateDVBDashExtendedRules(t *testing.T) {
 		check("bad-target", contMPD(p0()+p1("en", "48000", "missing")), true)
 		check("missing-asset-identifier", contMPD(`<Period id="p0" start="PT0S" duration="PT4S">`+contAS("en", "48000", "")+`</Period>`+`<Period id="p1" start="PT4S" duration="PT4S">`+contAS("en", "48000", "p0")+`</Period>`), true)
 	})
+}
+
+func TestDVBCheckSCTE35Section(t *testing.T) {
+	valid := append([]byte{0xFC, 0x30, 0x11}, make([]byte, 17)...)
+	if msg := dvbCheckSCTE35Section(valid); msg != "" {
+		t.Fatalf("valid splice_null flagged: %s", msg)
+	}
+	cases := []struct {
+		name string
+		data []byte
+	}{
+		{"truncated", []byte{0xFC, 0x30}},
+		{"bad-table-id", append([]byte{0xFD, 0x30, 0x11}, make([]byte, 17)...)},
+		{"section-length-too-large", append([]byte{0xFC, 0x30, 0x20}, make([]byte, 17)...)},
+		{"section-length-too-small", append([]byte{0xFC, 0x30, 0x05}, make([]byte, 17)...)},
+		{"command-length-exceeds", func() []byte {
+			b := append([]byte{0xFC, 0x30, 0x11}, make([]byte, 17)...)
+			b[12] = 0x12 // splice_command_length=18 with length-17 == 0
+			return b
+		}()},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if msg := dvbCheckSCTE35Section(tc.data); msg == "" {
+				t.Errorf("invalid splice_info_section %v accepted", tc.data)
+			}
+		})
+	}
 }
