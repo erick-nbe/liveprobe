@@ -1,6 +1,7 @@
 package dash
 
 import (
+	"encoding/base64"
 	"strconv"
 	"strings"
 	"testing"
@@ -81,7 +82,7 @@ func TestValidateDVBDashExtendedRules(t *testing.T) {
 			return dvbTestMPD(`<Period id="p0" start="PT0S" duration="PT4S"><EventStream schemeIdUri="urn:scte:scte35:2014:xml+bin" ` + attrs + `>` + inner + `</EventStream>` + dvbTestVideoAS + dvbTestAudioAS + `</Period>`)
 		}
 		check("scte35-invalid", scte(`timescale="90000" value="bad"`, `<Event presentationTime="0" duration="4294967295" messageData="x"><Signal xmlns="urn:scte:scte35:2014:xml+bin"><Binary>not-base64!</Binary></Signal></Event>`), true)
-		check("scte35-valid", scte(`timescale="90000"`, `<Event presentationTime="0" duration="9000"><Signal xmlns="urn:scte:scte35:2014:xml+bin"><Binary>/DARAAAAAAAAAAAAAAAAAAAAAAA=</Binary></Signal></Event>`), false)
+		check("scte35-valid", scte(`timescale="90000"`, `<Event presentationTime="0" duration="9000"><Signal xmlns="urn:scte:scte35:2014:xml+bin"><Binary>/DARAAAAAAAAAAAAAAAAAMJzlpk=</Binary></Signal></Event>`), false)
 		check("scte35-bad-table-id", scte(`timescale="90000"`, `<Event presentationTime="0" duration="9000"><Signal xmlns="urn:scte:scte35:2014:xml+bin"><Binary>/TARAAAAAAAAAAAAAAAAAAAAAAA=</Binary></Signal></Event>`), true)
 		check("scte35-section-too-short", scte(`timescale="90000"`, `<Event presentationTime="0" duration="9000"><Signal xmlns="urn:scte:scte35:2014:xml+bin"><Binary>/DAFAAAAAAAAAAAAAAAAAAAAAAA=</Binary></Signal></Event>`), true)
 		check("scte35-timescale-not-frame-multiple", scte(`timescale="1000"`, `<Event presentationTime="0" duration="9000"><Signal xmlns="urn:scte:scte35:2014:xml+bin"><Binary>/DARAAAAAAAAAAAAAAAAAAAAAAA=</Binary></Signal></Event>`), true)
@@ -152,29 +153,154 @@ func TestValidateDVBDashExtendedRules(t *testing.T) {
 }
 
 func TestDVBCheckSCTE35Section(t *testing.T) {
-	valid := append([]byte{0xFC, 0x30, 0x11}, make([]byte, 17)...)
-	if msg := dvbCheckSCTE35Section(valid); msg != "" {
-		t.Fatalf("valid splice_null flagged: %s", msg)
+	decode := func(b64 string) []byte {
+		t.Helper()
+		b, err := base64.StdEncoding.DecodeString(b64)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b
 	}
+	build := func(cmdType byte, cmd, desc []byte) []byte {
+		t.Helper()
+		length := 17 + len(cmd) + len(desc)
+		b := make([]byte, 14, 14+len(cmd)+2+len(desc)+4)
+		b[0] = 0xFC
+		b[1] = 0x30 | byte((length>>8)&0x0f)
+		b[2] = byte(length & 0xff)
+		b[11] = byte((len(cmd) >> 8) & 0x0f)
+		b[12] = byte(len(cmd) & 0xff)
+		b[13] = cmdType
+		b = append(b, cmd...)
+		b = append(b, byte(len(desc)>>8), byte(len(desc)))
+		b = append(b, desc...)
+		crc := dvbMPEGCRC32(b)
+		b = append(b, byte(crc>>24), byte(crc>>16), byte(crc>>8), byte(crc))
+		return b
+	}
+	knownValid := map[string]string{
+		"splice-null":            "/DARAAAAAAAAAAAAAAAAAMJzlpk=",
+		"time-signal-no-pts":     "/DASAAAAAAAAAAAAAQYAAADNrQ+H",
+		"time-signal-pts":        "/DAWAAAAAAAAAAAABQb+AAFfkAAA7uNaZw==",
+		"bandwidth-reservation":  "/DARAAAAAAAAAAAAAAcAAMd40Qw=",
+		"private-command":        "/DAXAAAAAAAAAAAABv8RIjNEqrsAAK+bWRI=",
+		"splice-null-with-descr": "/DAVAAAAAAAAAAAAAAAABAECqrsEOGmI",
+	}
+	for name, b64 := range knownValid {
+		if msg := dvbCheckSCTE35Section(decode(b64)); msg != "" {
+			t.Errorf("known valid %s flagged: %s", name, msg)
+		}
+	}
+	if msg := dvbCheckSCTE35Section(build(0x05, []byte{0, 0, 0, 1, 0, 0x58, 0, 0, 0, 0}, nil)); msg != "" {
+		t.Errorf("valid splice_insert flagged: %s", msg)
+	}
+	if msg := dvbCheckSCTE35Section(build(0x04, []byte{0}, nil)); msg != "" {
+		t.Errorf("valid empty splice_schedule flagged: %s", msg)
+	}
+	validNull := decode(knownValid["splice-null"])
+	badCRC := append([]byte(nil), validNull...)
+	badCRC[len(badCRC)-1] ^= 0x01
 	cases := []struct {
 		name string
 		data []byte
 	}{
 		{"truncated", []byte{0xFC, 0x30}},
 		{"bad-table-id", append([]byte{0xFD, 0x30, 0x11}, make([]byte, 17)...)},
+		{"bad-crc", badCRC},
 		{"section-length-too-large", append([]byte{0xFC, 0x30, 0x20}, make([]byte, 17)...)},
 		{"section-length-too-small", append([]byte{0xFC, 0x30, 0x05}, make([]byte, 17)...)},
-		{"command-length-exceeds", func() []byte {
-			b := append([]byte{0xFC, 0x30, 0x11}, make([]byte, 17)...)
-			b[12] = 0x12 // splice_command_length=18 with length-17 == 0
-			return b
-		}()},
+		{"trailing-bytes", append(append([]byte(nil), validNull...), 0x00)},
+		{"reserved-command-type", build(0x01, nil, nil)},
+		{"splice-null-nonzero-payload", build(0x00, []byte{0x00}, nil)},
+		{"bandwidth-nonzero-payload", build(0x07, []byte{0x00}, nil)},
+		{"private-command-short", build(0xff, []byte{0x01, 0x02, 0x03}, nil)},
+		{"time-signal-truncated", build(0x06, []byte{0xFE}, nil)},
+		{"time-signal-trailing", build(0x06, []byte{0x00, 0x00}, nil)},
+		{"splice-schedule-truncated", build(0x04, []byte{0x01}, nil)},
+		{"splice-insert-truncated", build(0x05, []byte{0, 0, 0, 1}, nil)},
+		{"descriptor-truncated", build(0x00, nil, []byte{0x01, 0x05, 0xAA})},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			if msg := dvbCheckSCTE35Section(tc.data); msg == "" {
-				t.Errorf("invalid splice_info_section %v accepted", tc.data)
+				t.Errorf("invalid splice_info_section accepted")
 			}
 		})
 	}
+}
+
+func TestDVBDashCodecProfileTables(t *testing.T) {
+	check := func(name, raw string, want bool) {
+		t.Helper()
+		vs := Validate(mustParseDashValidate(t, raw))
+		if got := dashHasViolation(vs, "dvb-profile"); got != want {
+			t.Errorf("%s: dvb-profile=%v want %v: %s", name, got, want, dashViolationSummary(vs))
+		}
+	}
+	base := dvbTestMPD(dvbTestPeriod(dvbTestVideoAS + dvbTestAudioAS))
+	check("baseline", base, false)
+	videoWith := func(codec string) string {
+		as := strings.Replace(dvbTestVideoAS, `codecs="avc1.64001f"`, `codecs="`+codec+`"`, 1)
+		return dvbTestMPD(dvbTestPeriod(as + dvbTestAudioAS))
+	}
+	videoCases := []struct {
+		name  string
+		codec string
+		want  bool
+	}{
+		{"avc-valid-level42", "avc1.64002A", false},
+		{"avc-level-exceeds", "avc1.640032", true},
+		{"avc-unsupported-profile", "avc1.6e001e", true},
+		{"avc-malformed", "avc1.64", true},
+		{"hevc-valid-main", "hvc1.1.6.L123.B0", false},
+		{"hevc-valid-main10", "hvc1.2.4.L153.B0", false},
+		{"hevc-main-level-exceeds", "hvc1.1.6.L156.B0", true},
+		{"hevc-main10-level61", "hvc1.2.4.L183.B0", false},
+		{"hevc-main10-level62", "hvc1.2.4.L186.B0", true},
+		{"hevc-unsupported-profile", "hvc1.3.1.L90.B0", true},
+		{"hevc-missing-constraints", "hvc1.2.4.L153", true},
+		{"av1-valid-short", "av01.0.08M.08", false},
+		{"av1-valid-full", "av01.0.08M.10.0.110.09.16.09.0", false},
+		{"av1-invalid-tier", "av01.0.04H.08", true},
+		{"av1-invalid-profile", "av01.3.08M.08", true},
+		{"av1-invalid-bitdepth", "av01.0.08M.07", true},
+		{"av1-invalid-level", "av01.0.24M.08", true},
+		{"av1-invalid-chroma", "av01.0.08M.08.0.101.09.16.09.0", true},
+	}
+	for _, tc := range videoCases {
+		t.Run(tc.name, func(t *testing.T) { check(tc.name, videoWith(tc.codec), tc.want) })
+	}
+
+	const (
+		acc2011 = "urn:mpeg:dash:23003:3:audio_channel_configuration:2011"
+		acc2014 = dvbDolbyACC2014
+		acc2015 = dvbDolbyACC2015
+		accCICP = dvbCICPACC
+	)
+	audioWith := func(codec, scheme, value, mime, sap string) string {
+		as := strings.Replace(dvbTestAudioAS, `codecs="mp4a.40.2"`, `codecs="`+codec+`"`, 1)
+		as = strings.Replace(as, `schemeIdUri="`+acc2011+`" value="2"`, `schemeIdUri="`+scheme+`" value="`+value+`"`, 1)
+		as = strings.Replace(as, `mimeType="audio/mp4"`, `mimeType="`+mime+`"`, 1)
+		as = strings.Replace(as, `startWithSAP="1"`, `startWithSAP="`+sap+`"`, 1)
+		return dvbTestMPD(dvbTestPeriod(dvbTestVideoAS + as))
+	}
+	check("ac4-valid-v2-cicp", audioWith("ac-4.02.01.03", accCICP, "2", "audio/mp4", "1"), false)
+	check("ac4-valid-v0-dolby2014", audioWith("ac-4.00.01.01", acc2014, "F801", "audio/mp4", "1"), false)
+	check("ac4-valid-v2-dolby2015", audioWith("ac-4.02.01.00", acc2015, "F801", "audio/mp4", "1"), false)
+	check("ac4-malformed", audioWith("ac-4.2.1.3", accCICP, "2", "audio/mp4", "1"), true)
+	check("ac4-v2-wrong-scheme", audioWith("ac-4.02.01.00", acc2014, "F801", "audio/mp4", "1"), true)
+	check("ac4-v0-wrong-scheme", audioWith("ac-4.00.01.01", accCICP, "2", "audio/mp4", "1"), true)
+	check("ac4-v0-bad-value", audioWith("ac-4.00.01.01", acc2014, "ZZZZ", "audio/mp4", "1"), true)
+	check("ac4-v2-bad-cicp", audioWith("ac-4.02.01.00", accCICP, "8", "audio/mp4", "1"), true)
+	check("ac4-wrong-mime", audioWith("ac-4.02.01.00", accCICP, "2", "application/mp4", "1"), true)
+	check("ac4-wrong-sap", audioWith("ac-4.02.01.00", accCICP, "2", "audio/mp4", "2"), true)
+	check("mpegh-valid-mhm1", audioWith("mhm1.0x0D", accCICP, "2", "audio/mp4", "1"), false)
+	check("mpegh-mhm2-invalid-profile", audioWith("mhm2.0xFE", accCICP, "6", "audio/mp4", "1"), true)
+	check("mpegh-invalid-profile", audioWith("mhm1.0x0A", accCICP, "2", "audio/mp4", "1"), true)
+	check("mpegh-malformed", audioWith("mhm1.0D", accCICP, "2", "audio/mp4", "1"), true)
+	check("mpegh-wrong-scheme", audioWith("mhm1.0x0D", acc2011, "2", "audio/mp4", "1"), true)
+	check("mpegh-invalid-cicp", audioWith("mhm1.0x0D", accCICP, "8", "audio/mp4", "1"), true)
+	check("mpegh-wrong-mime", audioWith("mhm1.0x0D", accCICP, "2", "application/mp4", "1"), true)
+	check("mpegh-wrong-sap", audioWith("mhm1.0x0D", accCICP, "2", "audio/mp4", "2"), true)
+	check("mpegh-valid-mhm2", audioWith("mhm2.0x0B", accCICP, "3", "audio/mp4", "1"), false)
 }

@@ -2,6 +2,7 @@ package dash
 
 import (
 	"encoding/base64"
+	"encoding/binary"
 	"encoding/xml"
 	"fmt"
 	"io"
@@ -29,7 +30,7 @@ const (
 	dvbFallback      = "urn:dvb:dash:fallback_adaptation_set:2014"
 )
 
-var dvbCodecPrefixes = []string{"avc", "hev1", "hvc1", "vvc1", "vvi1", "avs3", "mp4a", "ec-3", "ac-4",
+var dvbCodecPrefixes = []string{"avc", "hev1", "hvc1", "vvc1", "vvi1", "avs3", "av01", "mp4a", "ec-3", "ac-4",
 	"dtsc", "dtsh", "dtse", "dtsl", "dtsx", "dtsy", "mhm1", "mhm2", "stpp"}
 
 var dvbProgressiveResolutions = map[string]bool{
@@ -98,10 +99,236 @@ func (r *dvbBitReader) skip(n int) bool {
 	return true
 }
 
+func (r *dvbBitReader) left() int {
+	left := len(r.data)*8 - r.bitPos
+	if left < 0 {
+		return 0
+	}
+	return left
+}
+
+// dvbMPEGCRC32 computes the MPEG-2 CRC-32 (polynomial 0x04C11DB7, initial
+// value 0xFFFFFFFF, no reflection, no final XOR) used by SCTE-35 CRC_32.
+func dvbMPEGCRC32(data []byte) uint32 {
+	crc := uint32(0xffffffff)
+	for _, b := range data {
+		crc ^= uint32(b) << 24
+		for i := 0; i < 8; i++ {
+			if crc&0x80000000 != 0 {
+				crc = (crc << 1) ^ 0x04c11db7
+			} else {
+				crc <<= 1
+			}
+		}
+	}
+	return crc
+}
+
+func scteParseSpliceTime(r *dvbBitReader) bool {
+	flag, ok := r.read(1)
+	if !ok {
+		return false
+	}
+	if flag == 1 {
+		if !r.skip(6) {
+			return false
+		}
+		if _, ok := r.read(33); !ok {
+			return false
+		}
+		return true
+	}
+	return r.skip(7)
+}
+
+func scteParseBreakDuration(r *dvbBitReader) bool {
+	if _, ok := r.read(1); !ok {
+		return false
+	}
+	if !r.skip(6) {
+		return false
+	}
+	_, ok := r.read(33)
+	return ok
+}
+
+// dvbCheckSCTE35Command validates the command payload structure for the
+// splice_command_type values defined in ANSI/SCTE 35 Table 7.
+func dvbCheckSCTE35Command(cmdType byte, cmd []byte) string {
+	r := &dvbBitReader{data: cmd}
+	switch cmdType {
+	case 0x00: // splice_null()
+		if len(cmd) != 0 {
+			return fmt.Sprintf("splice_null must have a zero-byte command payload (got %d bytes)", len(cmd))
+		}
+		return ""
+	case 0x04: // splice_schedule()
+		count, ok := r.read(8)
+		if !ok {
+			return "truncated splice_schedule"
+		}
+		for i := 0; i < int(count); i++ {
+			if _, ok := r.read(32); !ok { // splice_event_id
+				return "truncated splice_schedule event"
+			}
+			cancel, ok := r.read(1)
+			if !ok {
+				return "truncated splice_schedule event"
+			}
+			if !r.skip(7) { // event_id_compliance_flag + reserved
+				return "truncated splice_schedule event"
+			}
+			if cancel == 0 {
+				out, ok := r.read(1)
+				if !ok {
+					return "truncated splice_schedule event"
+				}
+				program, ok := r.read(1)
+				if !ok {
+					return "truncated splice_schedule event"
+				}
+				duration, ok := r.read(1)
+				if !ok || !r.skip(5) {
+					return "truncated splice_schedule event"
+				}
+				_ = out
+				if program == 1 {
+					if _, ok := r.read(32); !ok {
+						return "truncated splice_schedule utc_splice_time"
+					}
+				} else {
+					compCount, ok := r.read(8)
+					if !ok {
+						return "truncated splice_schedule component_count"
+					}
+					for j := 0; j < int(compCount); j++ {
+						if _, ok := r.read(8); !ok {
+							return "truncated splice_schedule component"
+						}
+						if _, ok := r.read(32); !ok {
+							return "truncated splice_schedule component"
+						}
+					}
+				}
+				if duration == 1 && !scteParseBreakDuration(r) {
+					return "truncated splice_schedule break_duration"
+				}
+				if _, ok := r.read(16); !ok { // unique_program_id
+					return "truncated splice_schedule event"
+				}
+				if _, ok := r.read(8); !ok { // avail_num
+					return "truncated splice_schedule event"
+				}
+				if _, ok := r.read(8); !ok { // avails_expected
+					return "truncated splice_schedule event"
+				}
+			}
+		}
+		if r.left() != 0 {
+			return fmt.Sprintf("splice_schedule command has %d trailing bit(s)", r.left())
+		}
+		return ""
+	case 0x05: // splice_insert()
+		if _, ok := r.read(32); !ok { // event_id
+			return "truncated splice_insert"
+		}
+		cancel, ok := r.read(1)
+		if !ok || !r.skip(7) {
+			return "truncated splice_insert"
+		}
+		if cancel == 0 {
+			if _, ok := r.read(1); !ok { // out_of_network_indicator
+				return "truncated splice_insert"
+			}
+			program, ok := r.read(1)
+			if !ok {
+				return "truncated splice_insert"
+			}
+			duration, ok := r.read(1)
+			if !ok {
+				return "truncated splice_insert"
+			}
+			immediate, ok := r.read(1)
+			if !ok || !r.skip(4) {
+				return "truncated splice_insert"
+			}
+			if program == 1 && immediate == 0 {
+				if !scteParseSpliceTime(r) {
+					return "truncated splice_insert splice_time"
+				}
+			}
+			if program == 0 {
+				compCount, ok := r.read(8)
+				if !ok {
+					return "truncated splice_insert component_count"
+				}
+				for j := 0; j < int(compCount); j++ {
+					if _, ok := r.read(8); !ok {
+						return "truncated splice_insert component"
+					}
+					if immediate == 0 && !scteParseSpliceTime(r) {
+						return "truncated splice_insert component splice_time"
+					}
+				}
+			}
+			if duration == 1 && !scteParseBreakDuration(r) {
+				return "truncated splice_insert break_duration"
+			}
+			if _, ok := r.read(16); !ok { // unique_program_id
+				return "truncated splice_insert"
+			}
+			if _, ok := r.read(8); !ok { // avail_num
+				return "truncated splice_insert"
+			}
+			if _, ok := r.read(8); !ok { // avails_expected
+				return "truncated splice_insert"
+			}
+		}
+		if r.left() != 0 {
+			return fmt.Sprintf("splice_insert command has %d trailing bit(s)", r.left())
+		}
+		return ""
+	case 0x06: // time_signal()
+		if !scteParseSpliceTime(r) {
+			return "truncated time_signal"
+		}
+		if r.left() != 0 {
+			return fmt.Sprintf("time_signal command has %d trailing bit(s)", r.left())
+		}
+		return ""
+	case 0x07: // bandwidth_reservation()
+		if len(cmd) != 0 {
+			return fmt.Sprintf("bandwidth_reservation must have a zero-byte command payload (got %d bytes)", len(cmd))
+		}
+		return ""
+	case 0xff: // private_command()
+		if len(cmd) < 4 {
+			return "private_command requires a 4-byte identifier"
+		}
+		return ""
+	default:
+		return fmt.Sprintf("reserved splice_command_type 0x%02x", cmdType)
+	}
+}
+
+func dvbCheckSCTE35Descriptors(desc []byte) string {
+	for i := 0; i < len(desc); {
+		if i+2 > len(desc) {
+			return "truncated splice descriptor header"
+		}
+		tag := desc[i]
+		l := int(desc[i+1])
+		if i+2+l > len(desc) {
+			return fmt.Sprintf("splice descriptor tag 0x%02x length %d exceeds descriptor_loop_length", tag, l)
+		}
+		i += 2 + l
+	}
+	return ""
+}
+
 // dvbCheckSCTE35Section validates the binary SCTE-35 splice_info_section
-// structure (ANSI/SCTE 35 9.6): table_id 0xFC, section_length bounds and a
-// splice_command_length (0xFFF when unknown) that leaves room for the fixed
-// header fields, descriptor_loop_length and CRC_32.
+// structure (ANSI/SCTE 35 9.6): table_id, section flags/length, header fields,
+// splice_command_type payload structure, descriptor framing, and MPEG-2 CRC_32.
 func dvbCheckSCTE35Section(section []byte) string {
 	r := &dvbBitReader{data: section}
 	id, ok := r.read(8)
@@ -111,28 +338,101 @@ func dvbCheckSCTE35Section(section []byte) string {
 	if id != 0xfc {
 		return fmt.Sprintf("table_id 0x%02x, not 0xfc", id)
 	}
-	if _, ok := r.read(4); !ok {
+	flags, ok := r.read(4)
+	if !ok {
 		return "truncated section flags"
+	}
+	if flags&0x8 != 0 {
+		return "section_syntax_indicator must be 0"
+	}
+	if flags&0x4 != 0 {
+		return "private_indicator must be 0"
 	}
 	length, ok := r.read(12)
 	if !ok {
 		return "truncated section_length"
 	}
-	if !r.skip(8 + 1 + 6 + 33 + 8 + 12) {
+	total := int(length) + 3
+	if total > len(section) {
+		return fmt.Sprintf("section_length %d, but only %d bytes", length, len(section)-3)
+	}
+	if total < len(section) {
+		return fmt.Sprintf("section_length %d does not match section size %d", length, len(section))
+	}
+	// protocol_version
+	if _, ok := r.read(8); !ok {
+		return "truncated header"
+	}
+	encrypted, ok := r.read(1)
+	if !ok {
+		return "truncated header"
+	}
+	if _, ok := r.read(6); !ok { // encryption_algorithm
+		return "truncated header"
+	}
+	if _, ok := r.read(33); !ok { // pts_adjustment
+		return "truncated header"
+	}
+	if _, ok := r.read(8); !ok { // cw_index
+		return "truncated header"
+	}
+	if _, ok := r.read(12); !ok { // tier
 		return "truncated header"
 	}
 	cmdLen, ok := r.read(12)
 	if !ok {
 		return "truncated header"
 	}
-	if int(length)+3 > len(section) {
-		return fmt.Sprintf("section_length %d, but only %d bytes", length, len(section)-3)
+	cmdType, ok := r.read(8)
+	if !ok {
+		return "truncated header"
 	}
 	if length < 17 {
 		return fmt.Sprintf("section_length %d is too small for the fixed fields and CRC_32", length)
 	}
-	if cmdLen != 0xfff && cmdLen > length-17 {
+	if total < 4 {
+		return "section too short for CRC_32"
+	}
+	computed := dvbMPEGCRC32(section[:total-4])
+	stored := binary.BigEndian.Uint32(section[total-4:])
+	if computed != stored {
+		return fmt.Sprintf("CRC_32 mismatch (computed 0x%08x, stored 0x%08x)", computed, stored)
+	}
+	if encrypted == 1 {
+		if length < 21 {
+			return fmt.Sprintf("section_length %d is too small for an encrypted section with E_CRC_32 and CRC_32", length)
+		}
+		if cmdLen != 0xfff && int(cmdLen) > int(length)-21 {
+			return fmt.Sprintf("splice_command_length %d exceeds the encrypted section", cmdLen)
+		}
+		// The encrypted command/descriptor bytes cannot be parsed without the
+		// control word; the clear header, section length and CRC_32 are valid.
+		return ""
+	}
+	if cmdLen == 0xfff {
+		// Backwards-compatible sentinel: the command length is derived by
+		// downstream equipment and cannot be located without command parsing.
+		return ""
+	}
+	if int(cmdLen) > int(length)-17 {
 		return fmt.Sprintf("splice_command_length %d exceeds the section", cmdLen)
+	}
+	cmdStart := 14
+	cmdEnd := cmdStart + int(cmdLen)
+	if cmdEnd+2+4 > total {
+		return "section truncated before descriptor_loop_length/CRC_32"
+	}
+	if msg := dvbCheckSCTE35Command(byte(cmdType), section[cmdStart:cmdEnd]); msg != "" {
+		return msg
+	}
+	descLen := int(binary.BigEndian.Uint16(section[cmdEnd : cmdEnd+2]))
+	descStart := cmdEnd + 2
+	descEnd := descStart + descLen
+	if descEnd+4 > total {
+		return fmt.Sprintf("descriptor_loop_length %d exceeds the section", descLen)
+	}
+	if msg := dvbCheckSCTE35Descriptors(section[descStart:descEnd]); msg != "" {
+		return msg
 	}
 	return ""
 }
@@ -623,6 +923,10 @@ func validateDVBDashExtended(c *vcollector, mpd *valMPD, rawLen int, docURL stri
 					if !allowed {
 						c.add("dvb-profile", fmt.Sprintf("%s: codec %q is not one of the DVB-DASH codec families", rc, codec))
 					}
+					if msg := dvbCheckVideoCodecConformance(codec); msg != "" {
+						c.add("dvb-profile", fmt.Sprintf("%s: %s", rc, msg))
+					}
+					dvbCheckAudioCodecConformance(c, rc, codec, as, rep)
 				}
 			}
 			// Period continuity (10.5.2.2, 10.5.2.3).
