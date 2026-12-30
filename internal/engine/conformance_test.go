@@ -62,7 +62,7 @@ func TestConformanceHLSValidAndWarnings(t *testing.T) {
 	if rep.Score != 100 {
 		t.Errorf("valid HLS score=%d want 100 (%s)", rep.Score, rep.Summary)
 	}
-	for _, id := range []string{"hls.master", "hls.llhls-parts", "hls.blocking-reload", "hls.preload-hints", "hls.lhls-prefetch", "hls.iframe-playlists", "hls.steering", "hls.image-playlists", "hls.subtitles", "delivery.tasks", "segment.timeline", "abr.ladder", "lcevc.signalling"} {
+	for _, id := range []string{"hls.master", "hls.playlist-structure", "hls.llhls-parts", "hls.blocking-reload", "hls.preload-hints", "hls.lhls-prefetch", "hls.iframe-playlists", "hls.steering", "hls.image-playlists", "hls.subtitles", "delivery.tasks", "segment.timeline", "abr.ladder", "lcevc.signalling"} {
 		c := confFind(rep, id)
 		if c == nil || c.Status != "pass" {
 			t.Errorf("check %s=%+v want pass", id, c)
@@ -71,13 +71,14 @@ func TestConformanceHLSValidAndWarnings(t *testing.T) {
 	// Issues degrade the corresponding checks.
 	s.Issues = []model.Issue{
 		{Severity: model.SevWarn, Code: "llhls-holdback", Message: "PART-HOLD-BACK too low"},
+		{Severity: model.SevWarn, Code: "hls-spec-start", Message: "EXT-X-START requires TIME-OFFSET"},
 		{Severity: model.SevWarn, Code: "codec-mismatch", Message: "manifest codec differs"},
 		{Severity: model.SevWarn, Code: "keyframe-start", Message: "first frame not keyframe"},
 		{Severity: model.SevWarn, Code: "timeline-gap", Message: "0.2s gap"},
 		{Severity: model.SevWarn, Code: "lcevc-samples", Message: "malformed sample"},
 	}
 	rep = analyzeConformance(s)
-	for _, id := range []string{"hls.llhls-parts", "manifest.declared-vs-measured", "segment.random-access", "lcevc.signalling"} {
+	for _, id := range []string{"hls.llhls-parts", "hls.playlist-structure", "manifest.declared-vs-measured", "segment.random-access", "lcevc.signalling"} {
 		c := confFind(rep, id)
 		if c == nil || c.Status != "warn" {
 			t.Errorf("check %s=%+v want warn", id, c)

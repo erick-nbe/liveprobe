@@ -221,6 +221,25 @@ func analyzeConformance(s model.Snapshot) model.ConformanceReport {
 		} else {
 			add("HLS", "hls.master", "Multivariant playlist parses with variants/renditions", "fail", "no variants discovered")
 		}
+		var structIssues []model.Issue
+		for _, is := range s.Issues {
+			if is.Severity != model.SevWarn && is.Severity != model.SevError {
+				continue
+			}
+			if strings.HasPrefix(is.Code, "hls-spec-") || is.Code == "llhls-partinf" || is.Code == "llhls-holdback" || is.Code == "hls-holdback" {
+				structIssues = append(structIssues, is)
+			}
+		}
+		if len(structIssues) > 0 {
+			add("HLS", "hls.playlist-structure", "Playlist tags and attributes follow RFC 8216bis constraints", "warn",
+				fmt.Sprintf("%d structural violation(s) · %s: %s", len(structIssues), structIssues[0].Code, structIssues[0].Message))
+		} else if s.Stats.PlaylistFetches > 0 || len(s.Manifests) > 0 {
+			add("HLS", "hls.playlist-structure", "Playlist tags and attributes follow RFC 8216bis constraints", "pass",
+				"no RFC 8216bis structural violations detected")
+		} else {
+			add("HLS", "hls.playlist-structure", "Playlist tags and attributes follow RFC 8216bis constraints", "pending",
+				"waiting for playlist fetch")
+		}
 		if s.Head.Live {
 			if s.Stats.PlaylistFetches > 0 {
 				add("HLS", "hls.live-refresh", "Live playlists refresh (blocking reload or polling)", "pass",

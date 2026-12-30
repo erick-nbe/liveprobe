@@ -176,6 +176,7 @@ func (e *Engine) ingestHLSMaster(m *hls.Master) {
 	if e.hls.unknownTags == nil {
 		e.hls.unknownTags = map[string]bool{}
 	}
+	e.setHLSViolationsLocked("", "HLS multivariant playlist: ", hls.ValidateMaster(m))
 	if ms := e.hlsMaster; ms != nil && ms.steering != nil {
 		e.hls.steering = true
 		e.hls.steeringErr = ms.steering.lastError
@@ -1020,6 +1021,7 @@ func (r *hlsRunner) handlePlaylist(ctx context.Context, pl *hls.MediaPlaylist, r
 		}
 		vs.snap.Message = ""
 	}
+	e.setHLSViolationsLocked(r.vid, "HLS media playlist: ", hls.ValidateMedia(pl))
 	r.updateAggregateLocked(pl, live, info)
 	e.version++
 	e.mu.Unlock()
@@ -1767,17 +1769,6 @@ func (e *Engine) applyHLSFeaturesLocked() {
 	} else if e.st.Stats.Completed > 0 {
 		e.setFeatureLocked("Chunked Transfer", "info", "segments delivered with Content-Length")
 	}
-	if a.parts && a.partTarget <= 0 {
-		e.addIssueLocked(model.SevWarn, "llhls-partinf", "", "latest", "LL-HLS parts present without EXT-X-PART-INF PART-TARGET")
-	}
-	if a.parts && a.partHoldBack > 0 && a.partTarget > 0 && a.partHoldBack < 2*a.partTarget-0.005 {
-		e.addIssueLocked(model.SevWarn, "llhls-holdback", "", "latest",
-			fmt.Sprintf("PART-HOLD-BACK %.3fs is below 2x PART-TARGET (%.3fs)", a.partHoldBack, 2*a.partTarget))
-	}
-	if a.holdBack > 0 && a.targetDur > 0 && a.holdBack < 2*a.targetDur-0.005 {
-		e.addIssueLocked(model.SevWarn, "hls-holdback", "", "latest",
-			fmt.Sprintf("HOLD-BACK %.3fs is below 2x TARGETDURATION (%.3fs)", a.holdBack, 2*a.targetDur))
-	}
 	if a.parts && !a.independent && !a.blockingReload {
 		e.addIssueLocked(model.SevInfo, "llhls-independent", "", "latest", "LL-HLS playlist has parts but no INDEPENDENT-SEGMENTS declaration")
 	}
@@ -1839,7 +1830,74 @@ func (e *Engine) applyHLSFeaturesLocked() {
 		sort.Strings(names)
 		e.setFeatureLocked("Extra tags", "info", strings.Join(names, " "))
 	}
+	e.setHLSValidationFeatureLocked()
 	e.updateHealthLocked()
+}
+
+// setHLSViolationsLocked replaces the structural RFC 8216bis issues for one
+// scope (variant ID or "" for the multivariant playlist) with the latest
+// validator output. Existing unrelated issues are preserved in order.
+func (e *Engine) setHLSViolationsLocked(vid, prefix string, viols []hls.Violation) {
+	isSpecCode := func(code string) bool {
+		return strings.HasPrefix(code, "hls-spec-") || code == "llhls-partinf" || code == "llhls-holdback" || code == "hls-holdback"
+	}
+	issues := make([]model.Issue, 0, len(e.issues)+len(viols))
+	keys := make([]string, 0, len(e.issueKeys)+len(viols))
+	for i, is := range e.issues {
+		if is.VariantID == vid && isSpecCode(is.Code) {
+			continue
+		}
+		issues = append(issues, is)
+		keys = append(keys, e.issueKeys[i])
+	}
+	e.issues = issues
+	e.issueKeys = keys
+	e.issueIdx = make(map[string]int, len(keys)+len(viols))
+	for i, k := range keys {
+		e.issueIdx[k] = i
+	}
+	for _, v := range viols {
+		sev := model.SevWarn
+		if v.Severity == "info" {
+			sev = model.SevInfo
+		}
+		code := "hls-spec-" + v.Code
+		if v.Code == "llhls-partinf" || v.Code == "llhls-holdback" || v.Code == "hls-holdback" {
+			code = v.Code
+		}
+		e.addIssueLocked(sev, code, vid, v.Code, prefix+v.Message)
+	}
+}
+
+func (e *Engine) hlsSpecIssuesLocked() (warns, infos int) {
+	for _, is := range e.issues {
+		code := is.Code
+		if !(strings.HasPrefix(code, "hls-spec-") || code == "llhls-partinf" || code == "llhls-holdback" || code == "hls-holdback") {
+			continue
+		}
+		switch is.Severity {
+		case model.SevWarn, model.SevError:
+			warns++
+		case model.SevInfo:
+			infos++
+		}
+	}
+	return
+}
+
+func (e *Engine) setHLSValidationFeatureLocked() {
+	if !e.hls.liveSet && e.st.Stats.PlaylistFetches == 0 && e.hlsMaster == nil {
+		return
+	}
+	warns, infos := e.hlsSpecIssuesLocked()
+	switch {
+	case warns > 0:
+		e.setFeatureLocked("HLS validation", "warn", fmt.Sprintf("%d RFC 8216bis structural violation(s)", warns))
+	case infos > 0:
+		e.setFeatureLocked("HLS validation", "info", fmt.Sprintf("%d RFC 8216bis note(s)", infos))
+	default:
+		e.setFeatureLocked("HLS validation", "yes", "RFC 8216bis structure verified")
+	}
 }
 
 func fmp4tsLabel(fmp4, ts bool) string {
