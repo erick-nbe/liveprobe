@@ -77,7 +77,7 @@ func TestInlineLikes(t *testing.T) {
 	raw := "#EXTM3U\n#EXT-X-VERSION:9\n#EXT-X-DEFINE:NAME=\"cdn\",VALUE=\"https://cdn.example\"\n" +
 		"#EXT-X-TARGETDURATION:4\n#EXT-X-MEDIA-SEQUENCE:100\n" +
 		"#EXT-X-SERVER-CONTROL:CAN-BLOCK-RELOAD=YES,PART-HOLD-BACK=1.5,HOLD-BACK=8\n" +
-		"#EXT-X-PART-INF:PART-TARGET=0.5\n#EXT-X-MAP:URI=\"${cdn}/init.mp4\",BYTERANGE=\"720@0\"\n" +
+		"#EXT-X-PART-INF:PART-TARGET=0.5\n#EXT-X-MAP:URI=\"{$cdn}/init.mp4\",BYTERANGE=\"720@0\"\n" +
 		"#EXT-X-KEY:METHOD=AES-128,URI=\"key.bin\",IV=0x000102030405060708090A0B0C0D0E0F\n" +
 		"#EXT-X-PROGRAM-DATE-TIME:2026-01-01T00:00:00.000Z\n" +
 		"#EXT-X-PART:DURATION=0.5,URI=\"p0.m4s\",BYTERANGE=\"100@720\",INDEPENDENT=YES\n" +
@@ -143,8 +143,11 @@ func TestAttrAndSubstitution(t *testing.T) {
 	if attrs["CODECS"] != "avc1.64002a,mp4a.40.2" || attrs["X"] != "a,b=c" || attrs["FRAME-RATE"] != "59.94" || attrs["BANDWIDTH"] != "1234" {
 		t.Fatalf("attrs=%v", attrs)
 	}
+	if got := Substitute("https://{$h}/{$p}?x={$missing}", map[string]string{"h": "cdn", "p": "a.m4s"}); got != "https://cdn/a.m4s?x={$missing}" {
+		t.Fatalf("spec subst=%q", got)
+	}
 	if got := Substitute("https://${h}/${p}?x=${missing}", map[string]string{"h": "cdn", "p": "a.m4s"}); got != "https://cdn/a.m4s?x=${missing}" {
-		t.Fatalf("subst=%q", got)
+		t.Fatalf("legacy subst=%q", got)
 	}
 	if got := Resolve("https://a.example/x/y.m3u8?t=1", "../z/seg.ts"); got != "https://a.example/z/seg.ts" {
 		t.Fatalf("resolve=%q", got)

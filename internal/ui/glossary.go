@@ -75,7 +75,7 @@ var glossaryEntries = []glossaryEntry{
 	{"EXT-X-I-FRAMES-ONLY", "HLS media playlist containing only I-frame (keyframe) segments for trick-play/scrubbing."},
 	{"EXT-X-MEDIA", "HLS master tag declaring alternative renditions (AUDIO, VIDEO, SUBTITLES, CLOSED-CAPTIONS)."},
 	{"EXT-X-SESSION-KEY", "HLS master tag advertising encryption keys before the media playlist is loaded."},
-	{"EXT-X-DEFINE", "HLS variable substitution tag: defines ${variables}, imports from master or reads QUERYPARAM from the URL."},
+	{"EXT-X-DEFINE", "HLS variable substitution tag: defines {$variables} (RFC 8216bis syntax), imports from master or reads QUERYPARAM from the URL."},
 	{"EXT-X-SKIP", "HLS playlist delta update: skips a range of already-known segments (SKIPPED-SEGMENTS)."},
 	{"I-frame playlists", "HLS EXT-X-I-FRAME-STREAM-INF playlists holding short keyframe-only segments, probed as iframe variants."},
 	{"Init section", "Initialization segment (fMP4 moov / HLS EXT-X-MAP / DASH initialization) required to interpret fragmented media."},

@@ -403,14 +403,16 @@ func ParseAttrs(s string) map[string]string {
 	return out
 }
 
-// Substitute applies EXT-X-DEFINE variable substitution (${name}).
+// Substitute applies EXT-X-DEFINE variable substitution. RFC 8216bis
+// defines the Variable Reference syntax as "{$name}" (0x7B 0x24); the legacy
+// "${name}" form is also accepted for compatibility with older playlists.
 func Substitute(s string, vars map[string]string) string {
-	if len(vars) == 0 || !strings.Contains(s, "${") {
+	if len(vars) == 0 || (!strings.Contains(s, "{$") && !strings.Contains(s, "${")) {
 		return s
 	}
 	var b strings.Builder
 	for i := 0; i < len(s); {
-		if i+1 < len(s) && s[i] == '$' && s[i+1] == '{' {
+		if i+1 < len(s) && ((s[i] == '{' && s[i+1] == '$') || (s[i] == '$' && s[i+1] == '{')) {
 			end := strings.IndexByte(s[i+2:], '}')
 			if end >= 0 {
 				name := s[i+2 : i+2+end]
