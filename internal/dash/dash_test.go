@@ -857,3 +857,104 @@ func TestMPDPatchProfileSelectors(t *testing.T) {
 		}
 	}
 }
+
+func TestMPDPatchExpandedXPathAndUnion(t *testing.T) {
+	doc := `<MPD id="m" xmlns="urn:mpeg:dash:schema:mpd:2011">
+  <Period id="p1" start="PT0S">
+    <AdaptationSet id="v" mimeType="video/mp4">
+      <Representation id="v1" bandwidth="1" width="1280" codecs="hvc1.1" audio="x"><BaseURL>old</BaseURL></Representation>
+      <Representation id="v2" bandwidth="1" width="640" codecs="avc1"><BaseURL>hello   world</BaseURL></Representation>
+      <Representation id="v3" bandwidth="1" width="500" codecs="avc1"><BaseURL>remove</BaseURL></Representation>
+    </AdaptationSet>
+    <AdaptationSet id="a" mimeType="audio/mp4">
+      <Representation id="audio1" bandwidth="1"><BaseURL>audio</BaseURL></Representation>
+    </AdaptationSet>
+  </Period>
+  <Period id="p2"/>
+  <Period id="p3"/>
+</MPD>`
+	root, err := parseXMLDOM([]byte(doc))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cases := []struct {
+		sel  string
+		want int
+		tail string
+	}{
+		{`/MPD/Period[@id='p1'] | /MPD/Period[@id='p2']`, 2, "element"},
+		{`//Representation[@audio] | //Representation[@width=500]`, 2, "element"},
+		{`//BaseURL[normalize-space(text())='hello world']`, 1, "element"},
+		{`//Representation[string-length(@id)>=3]`, 1, "element"},
+		{`//Representation[not(@audio) and @width<600]`, 1, "element"},
+		{`//Representation[@width >= 1280 and (contains(@codecs,'hvc') or @id='v1')]`, 1, "element"},
+		{`//AdaptationSet[not(contains(@mimeType,'video'))]`, 1, "element"},
+		{`//AdaptationSet[@id!='skip' and @mimeType and string-length(@id)=1]`, 2, "element"},
+		{`/MPD/Period[@id='p1']/AdaptationSet[@id='v']/child::Representation[1]`, 1, "element"},
+		{`/MPD/Period[@id='p1']/AdaptationSet/child::Representation[1]`, 2, "element"},
+		{`//Representation[@id='v1']/ancestor::AdaptationSet`, 1, "element"},
+		{`//Representation[@id='v1']/parent::AdaptationSet`, 1, "element"},
+		{`//Representation[@id='v1']/..`, 1, "element"},
+		{`//Representation[@id='v1']/../@id`, 1, "attr"},
+		{`//AdaptationSet/descendant-or-self::Representation[@id='audio1']`, 1, "element"},
+		{`//AdaptationSet[@id='v']/self::AdaptationSet`, 1, "element"},
+		{`/MPD/descendant::AdaptationSet[@mimeType='audio/mp4']/descendant::BaseURL`, 1, "element"},
+	}
+	for _, tc := range cases {
+		locs, tail, _, err := resolvePatchSelector(root, tc.sel)
+		if err != nil {
+			t.Errorf("selector %q error: %v", tc.sel, err)
+			continue
+		}
+		if len(locs) != tc.want || tail != tc.tail {
+			t.Errorf("selector %q matched %d (tail=%s), want %d (tail=%s)", tc.sel, len(locs), tail, tc.want, tc.tail)
+		}
+	}
+	// Unsupported syntax must fail closed (skipped by ApplyMPDPatch).
+	for _, bad := range []string{
+		`//Representation/@id | //Representation`,
+		`//Representation/following-sibling::Representation`,
+		`//Representation[foo()]`,
+		`//Representation[@width<]`,
+		`//Representation[position()=1 and @id]`,
+		`//Representation/@id |`,
+		`/MPD/Period[@id='p1']/../..`,
+	} {
+		if locs, _, _, err := resolvePatchSelector(root, bad); err == nil && len(locs) > 0 {
+			t.Errorf("unsupported selector %q unexpectedly matched %d nodes", bad, len(locs))
+		}
+	}
+	// End-to-end patch operations over the expanded profile.
+	current := &MPD{ID: "m", Raw: doc, PublishTime: time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC), HasPublish: true}
+	patch := `<Patch xmlns="urn:mpeg:dash:schema:mpd-patch:2020" mpdId="m" originalPublishTime="2025-01-01T00:00:00Z" publishTime="2025-01-01T00:01:00Z">
+  <add sel="//Representation[@width>=1280 and contains(@codecs,'hvc')]" type="@hdr">yes</add>
+  <replace sel="//BaseURL[normalize-space(text())='hello world']"><BaseURL>hello patched</BaseURL></replace>
+  <replace sel="//Representation[not(@audio) and @width&lt;600]/@bandwidth">999</replace>
+  <remove sel="//AdaptationSet[not(contains(@mimeType,'video'))]/Representation[@id='audio1']"/>
+  <add sel="/MPD/Period[@id='p1'] | /MPD/Period[@id='p2']" type="@union">yes</add>
+  <add sel="//Representation[@id='v2']/parent::AdaptationSet" type="@selected">1</add>
+  <replace sel="//Representation[@id='v2']/../@id">video</replace>
+  <add sel="//AdaptationSet[@id='video']/descendant::Representation[@id='v2']/self::Representation/@flag" type="@flag">ok</add>
+  <remove sel="//Period[@id='p1']/@union | //Period[@id='p2']/@union"/>
+  <replace sel="//Representation[@id='no-such']/@x">nope</replace>
+</Patch>`
+	out, applied, err := ApplyMPDPatch(current, []byte(patch))
+	if err != nil {
+		t.Fatalf("ApplyMPDPatch: %v", err)
+	}
+	got := string(out)
+	for _, want := range []string{`hdr="yes"`, `selected="1"`, `flag="ok"`, `id="video"`, `<BaseURL>hello patched</BaseURL>`, `bandwidth="999"`} {
+		if !strings.Contains(got, want) {
+			t.Errorf("patched XML missing %q:\n%s", want, got)
+		}
+	}
+	if strings.Contains(got, "audio1") {
+		t.Errorf("removed audio1 representation still present:\n%s", got)
+	}
+	if strings.Contains(got, `union="yes"`) {
+		t.Errorf("union attribute should be removed from both Periods:\n%s", got)
+	}
+	if applied != 9 {
+		t.Errorf("applied=%d want 9 (unmatched selector must be skipped)\n%s", applied, got)
+	}
+}
