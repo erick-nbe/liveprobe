@@ -906,6 +906,16 @@ func (e *Engine) applyVariantLocked(vs *variantState, t *task, res *model.Segmen
 		if vt.BitDepth > 0 {
 			det += fmt.Sprintf(" %d-bit", vt.BitDepth)
 		}
+		if len(vt.BaseTrackIDs) > 0 {
+			det += fmt.Sprintf(" base-ref=%v", vt.BaseTrackIDs)
+		}
+		if res.LCEVCPictures > 0 {
+			det += fmt.Sprintf(" · %d pictures / %d IDR / %d encoded block(s) %s",
+				res.LCEVCPictures, res.LCEVCKeyframes, res.LCEVCEncodedBlocks, FormatBytes(int64(res.LCEVCEncodedBytes)))
+			if res.LCEVCNoEnhancement > 0 {
+				det += fmt.Sprintf(" · %d skip", res.LCEVCNoEnhancement)
+			}
+		}
 		e.setFeatureLocked("LCEVC Enhancement", "yes", det)
 	}
 	if res.Container != "" {
@@ -1045,6 +1055,30 @@ func (e *Engine) analyzeResultLocked(vs *variantState, t *task, res *model.Segme
 	// Unsupported decryption note.
 	if t.enc != nil && t.enc.Unsupported && t.enc.Method != "" {
 		e.addIssueLocked(model.SevInfo, "encrypted", vid, t.enc.Method, fmt.Sprintf("%s: %s payloads are %s encrypted (not decrypted)", name, t.enc.Method, t.enc.Method))
+	}
+	// LCEVC enhancement layer validation.
+	for i := range res.Tracks {
+		tr := &res.Tracks[i]
+		if tr.Family != "lcevc" {
+			continue
+		}
+		if len(tr.BaseTrackIDs) == 0 {
+			e.addIssueLocked(model.SevWarn, "lcevc-base-ref", vid, "latest",
+				fmt.Sprintf("%s: LCEVC track has no sbas base-track reference", name))
+		}
+		if res.LCEVCSampleErrors > 0 {
+			e.addIssueLocked(model.SevWarn, "lcevc-samples", vid, "latest",
+				fmt.Sprintf("%s: %d malformed LCEVC enhancement sample(s)", name, res.LCEVCSampleErrors))
+		}
+		if res.LCEVCConfigErrors > 0 {
+			e.addIssueLocked(model.SevWarn, "lcevc-params", vid, "latest",
+				fmt.Sprintf("%s: %d LCEVC parameter-set mismatch(es) against lvcC", name, res.LCEVCConfigErrors))
+		}
+		if res.LCEVCPictures > 0 && res.LCEVCNoEnhancement == res.LCEVCPictures {
+			e.addIssueLocked(model.SevWarn, "lcevc-no-enhancement", vid, "latest",
+				fmt.Sprintf("%s: all %d LCEVC picture(s) signal no enhancement data", name, res.LCEVCPictures))
+		}
+		break
 	}
 	// Segment-level checks.
 	isFull := res.Kind == model.KindSegment || res.Kind == model.KindPrefetch
