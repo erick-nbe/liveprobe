@@ -203,3 +203,60 @@ func TestTwitchPrefetchAndMetadata(t *testing.T) {
 		t.Errorf("Twitch tags reported as unknown: %v", pl.UnknownTags)
 	}
 }
+
+func TestParseImageMediaPlaylistAndMaster(t *testing.T) {
+	master := `#EXTM3U
+#EXT-X-VERSION:7
+#EXT-X-STREAM-INF:BANDWIDTH=1800000,RESOLUTION=1280x720,CODECS="avc1.64001f,mp4a.40.2"
+video.m3u8
+#EXT-X-IMAGE-STREAM-INF:BANDWIDTH=12000,AVERAGE-BANDWIDTH=9000,RESOLUTION=320x180,CODECS="jpeg",URI="tiles.m3u8"
+#EXT-X-IMAGE-STREAM-INF:BANDWIDTH=24000,RESOLUTION=640x360,CODECS="jpeg",URI="tiles-hd.m3u8"
+`
+	m, err := ParseMaster(master, "https://example.test/master.m3u8")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(m.ImageVariants) != 2 {
+		t.Fatalf("image variants=%d want 2: %+v", len(m.ImageVariants), m.ImageVariants)
+	}
+	iv := m.ImageVariants[0]
+	if iv.URI != "https://example.test/tiles.m3u8" || iv.Bandwidth != 12000 || iv.AvgBandwidth != 9000 || iv.Width != 320 || iv.Height != 180 || iv.Codecs != "jpeg" {
+		t.Errorf("image variant=%+v", iv)
+	}
+	if !IsMasterContent(master) {
+		t.Errorf("image master not detected by IsMasterContent")
+	}
+	media := `#EXTM3U
+#EXT-X-TARGETDURATION:6
+#EXT-X-VERSION:7
+#EXT-X-MEDIA-SEQUENCE:0
+#EXT-X-PLAYLIST-TYPE:VOD
+#EXT-X-IMAGES-ONLY
+#EXTINF:6.006,
+ad.jpg
+#EXTINF:24.024,
+#EXT-X-TILES:RESOLUTION=320x180,LAYOUT=4x3,DURATION=2.002
+sprite_1.jpg
+#EXTINF:24.024,
+#EXT-X-TILES:RESOLUTION=320x180,LAYOUT=4x3,DURATION=2.002
+sprite_2.jpg
+#EXT-X-ENDLIST
+`
+	pl, err := ParseMedia(media, "https://example.test/tiles.m3u8", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !pl.ImagesOnly || len(pl.Segments) != 3 || len(pl.UnknownTags) != 0 {
+		t.Fatalf("image media playlist imagesOnly=%v segs=%d unknown=%v", pl.ImagesOnly, len(pl.Segments), pl.UnknownTags)
+	}
+	if pl.Segments[0].Tiles != nil {
+		t.Errorf("ad image should not have tiles: %+v", pl.Segments[0].Tiles)
+	}
+	tl := pl.Segments[1].Tiles
+	if tl == nil || tl.Width != 320 || tl.Height != 180 || tl.Cols != 4 || tl.Rows != 3 || tl.Layout != "4X3" || tl.Duration != 2.002 {
+		t.Errorf("tiles=%+v", tl)
+	}
+	if pl.Segments[2].URI != "https://example.test/sprite_2.jpg" || pl.Segments[2].Tiles == nil {
+		t.Errorf("second sprite=%+v", pl.Segments[2])
+	}
+}

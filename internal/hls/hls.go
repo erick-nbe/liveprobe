@@ -76,6 +76,19 @@ type Part struct {
 	HintLimited     bool       `json:"hint_limited,omitempty"`
 }
 
+// Tiles describes an EXT-X-TILES image archive grid (Image Media Playlist
+// specification v0.4): RESOLUTION is the single-tile pixel size, LAYOUT is
+// columns x rows and DURATION is the display duration of each tile.
+type Tiles struct {
+	Resolution string  `json:"resolution,omitempty"`
+	Width      int     `json:"width,omitempty"`
+	Height     int     `json:"height,omitempty"`
+	Layout     string  `json:"layout,omitempty"`
+	Cols       int     `json:"cols,omitempty"`
+	Rows       int     `json:"rows,omitempty"`
+	Duration   float64 `json:"duration,omitempty"`
+}
+
 // Segment is a full media segment.
 type Segment struct {
 	URI             string     `json:"uri"`
@@ -91,6 +104,7 @@ type Segment struct {
 	BitrateKbps     int        `json:"bitrate_kbps,omitempty"`
 	Gap             bool       `json:"gap,omitempty"`
 	IsPrefetch      bool       `json:"is_prefetch,omitempty"`
+	Tiles           *Tiles     `json:"tiles,omitempty"`
 }
 
 // Prefetch is a legacy LHLS EXT-X-PREFETCH item.
@@ -149,6 +163,7 @@ type MediaPlaylist struct {
 	EndList               bool
 	IndependentSegments   bool
 	IFramesOnly           bool
+	ImagesOnly            bool
 	Start                 *Start
 	ServerControl         *ServerControl
 	PartTarget            float64
@@ -251,6 +266,18 @@ type IFrameVariant struct {
 	Video     string
 }
 
+// ImageVariant is EXT-X-IMAGE-STREAM-INF (Image Media Playlist spec v0.4).
+type ImageVariant struct {
+	URI          string
+	Bandwidth    int
+	AvgBandwidth int
+	Width        int
+	Height       int
+	Resolution   string
+	Codecs       string
+	Video        string
+}
+
 // Master is a parsed HLS master playlist.
 type Master struct {
 	Version             int
@@ -261,6 +288,7 @@ type Master struct {
 	Media               []Media
 	Variants            []Variant
 	IFrameVariants      []IFrameVariant
+	ImageVariants       []ImageVariant
 	Defines             map[string]string
 	ImportedVars        map[string]string
 	BaseURL             string
@@ -275,7 +303,7 @@ func IsMasterContent(raw string) bool {
 	for _, line := range strings.Split(raw, "\n") {
 		line = strings.TrimSpace(line)
 		switch {
-		case strings.HasPrefix(line, "#EXT-X-STREAM-INF:"), strings.HasPrefix(line, "#EXT-X-I-FRAME-STREAM-INF:"):
+		case strings.HasPrefix(line, "#EXT-X-STREAM-INF:"), strings.HasPrefix(line, "#EXT-X-I-FRAME-STREAM-INF:"), strings.HasPrefix(line, "#EXT-X-IMAGE-STREAM-INF:"):
 			hasStreamInf = true
 		case strings.HasPrefix(line, "#EXT-X-MEDIA:"):
 			hasMediaTag = true
@@ -505,6 +533,17 @@ func ParseMaster(raw, baseURL string) (*Master, error) {
 					iv.URI = Resolve(baseURL, Substitute(u, vars))
 				}
 				m.IFrameVariants = append(m.IFrameVariants, iv)
+			case "#EXT-X-IMAGE-STREAM-INF":
+				w, h := parseResolution(attrs["RESOLUTION"])
+				iv := ImageVariant{
+					Bandwidth: atoiDefault(attrs["BANDWIDTH"], 0), AvgBandwidth: atoiDefault(attrs["AVERAGE-BANDWIDTH"], 0),
+					Width: w, Height: h, Resolution: attrs["RESOLUTION"], Codecs: Substitute(attrs["CODECS"], vars),
+					Video: attrs["VIDEO"],
+				}
+				if u := attrs["URI"]; u != "" {
+					iv.URI = Resolve(baseURL, Substitute(u, vars))
+					m.ImageVariants = append(m.ImageVariants, iv)
+				}
 			}
 		}
 	}
@@ -637,6 +676,7 @@ func ParseMedia(raw, baseURL string, importedVars map[string]string) (*MediaPlay
 		lastRangeEnd    int64
 		haveLastRange   bool
 		iFrameTag       bool
+		pendingTiles    *Tiles
 	)
 	// We need MEDIA-SEQUENCE before computing MSNs; pre-scan.
 	for _, l := range lines {
@@ -674,7 +714,7 @@ func ParseMedia(raw, baseURL string, importedVars map[string]string) (*MediaPlay
 				URI: uri, Duration: pendingDuration, Title: pendingTitle, Sequence: msn,
 				Discontinuity: pendingDisc, ByteRange: rangeFor(uri, pendingBR),
 				Map: cloneMap(currentMap), Key: cloneKey(currentKey), BitrateKbps: currentBitrate,
-				Gap: pendingGap,
+				Gap: pendingGap, Tiles: pendingTiles,
 			}
 			// Attach pending parts (for this MSN).
 			for i := range pendingParts {
@@ -706,6 +746,7 @@ func ParseMedia(raw, baseURL string, importedVars map[string]string) (*MediaPlay
 			pendingGap = false
 			pendingPDT = time.Time{}
 			pendingPDTSet = false
+			pendingTiles = nil
 			partPDTOffset = 0
 			currentPartSeq = -1
 			continue
@@ -728,6 +769,19 @@ func ParseMedia(raw, baseURL string, importedVars map[string]string) (*MediaPlay
 			p.IndependentSegments = true
 		case "#EXT-X-I-FRAMES-ONLY":
 			p.IFramesOnly = true
+		case "#EXT-X-IMAGES-ONLY":
+			p.ImagesOnly = true
+		case "#EXT-X-TILES":
+			tl := &Tiles{
+				Resolution: attrs["RESOLUTION"], Layout: strings.ToUpper(strings.TrimSpace(attrs["LAYOUT"])),
+				Duration: atofDefault(attrs["DURATION"], 0),
+			}
+			tl.Width, tl.Height = parseResolution(attrs["RESOLUTION"])
+			if parts := strings.Split(strings.ToLower(strings.TrimSpace(attrs["LAYOUT"])), "x"); len(parts) == 2 {
+				tl.Cols = atoiDefault(parts[0], 0)
+				tl.Rows = atoiDefault(parts[1], 0)
+			}
+			pendingTiles = tl
 		case "#EXT-X-START":
 			p.Start = &Start{TimeOffset: atofDefault(attrs["TIME-OFFSET"], 0), Precise: parseBoolAttr(attrs["PRECISE"])}
 		case "#EXT-X-DEFINE":
@@ -900,7 +954,7 @@ func ParseMedia(raw, baseURL string, importedVars map[string]string) (*MediaPlay
 			if !dup {
 				p.DateRanges = append(p.DateRanges, dr)
 			}
-		case "#EXT-X-SESSION-DATA", "#EXT-X-SESSION-KEY", "#EXT-X-STREAM-INF", "#EXT-X-MEDIA", "#EXT-X-I-FRAME-STREAM-INF":
+		case "#EXT-X-SESSION-DATA", "#EXT-X-SESSION-KEY", "#EXT-X-STREAM-INF", "#EXT-X-MEDIA", "#EXT-X-I-FRAME-STREAM-INF", "#EXT-X-IMAGE-STREAM-INF":
 			// Master-only tags inside a media playlist are ignored.
 		default:
 			// Track unknown EXT tags for diagnostics, ignoring well-known ones.
@@ -972,4 +1026,5 @@ var knownIgnoredTags = map[string]bool{
 	"#EXT-X-PART-INF": true, "#EXT-X-SERVER-CONTROL": true, "#EXT-X-DEFINE": true,
 	"#EXT-X-START": true, "#EXT-X-INDEPENDENT-SEGMENTS": true, "#EXT-X-I-FRAMES-ONLY": true,
 	"#EXT-X-GAP": true, "#EXT-X-BYTERANGE": true, "#EXTINF": true, "#EXT-X-INDEPENDENT-SEGMENTS:": true,
+	"#EXT-X-IMAGES-ONLY": true, "#EXT-X-TILES": true, "#EXT-X-IMAGE-STREAM-INF": true,
 }
