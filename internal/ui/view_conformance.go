@@ -267,6 +267,8 @@ func conformanceContext(id string) string {
 		return "Checks DASH-IF/ISO 23009-1 manifest features and media results observed in this probe."
 	case id == "hls.playlist-structure":
 		return "Uses hls-spec-* (and legacy hls-holdback/llhls-partinf/llhls-holdback) issues from the playlist validator: versions, required tags/attributes, rendition groups and references, keys/maps, parts/server-control, skip, hints, reports, date ranges and mixed playlist tags."
+	case id == "dash.mpd-structure":
+		return "Uses dash-spec-* issues from the MPD validator: ISO 23009-1 / DASH-IF structural checks for MPD/Period/AdaptationSet/Representation, SegmentTemplate/Timeline/List/Base, descriptors, ContentProtection, UTCTiming, ContentSteering, PatchLocation and EventStream."
 	case strings.HasPrefix(id, "hls."):
 		return "Checks Apple HLS / RFC 8216bis playlist features and segment validation observed in this probe."
 	case strings.HasPrefix(id, "health."):
