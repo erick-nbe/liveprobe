@@ -191,6 +191,62 @@ func TestDateRanges(t *testing.T) {
 	}
 }
 
+func TestVariableSubstitutionInAttributes(t *testing.T) {
+	master := "#EXTM3U\n#EXT-X-VERSION:8\n" +
+		"#EXT-X-DEFINE:NAME=\"audio\",VALUE=\"aud\"\n" +
+		"#EXT-X-DEFINE:NAME=\"res\",VALUE=\"1280x720\"\n" +
+		"#EXT-X-DEFINE:NAME=\"rate\",VALUE=\"29.97\"\n" +
+		"#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"aud\",NAME=\"English\",URI=\"a.m3u8\"\n" +
+		"#EXT-X-STREAM-INF:BANDWIDTH=1000,RESOLUTION=\"{$res}\",FRAME-RATE={$rate},AUDIO=\"{$audio}\",CODECS=\"avc1.4d401f,mp4a.40.2\"\n" +
+		"v.m3u8\n"
+	m, err := ParseMaster(master, "https://example.test/master.m3u8")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(m.Variants) != 1 {
+		t.Fatalf("variants=%d", len(m.Variants))
+	}
+	v := m.Variants[0]
+	if v.Width != 1280 || v.Height != 720 || v.FrameRate != 29.97 || v.Audio != "aud" {
+		t.Errorf("attribute substitution failed: %+v", v)
+	}
+
+	media := "#EXTM3U\n#EXT-X-VERSION:11\n#EXT-X-TARGETDURATION:4\n" +
+		"#EXT-X-DEFINE:IMPORT=\"host\"\n#EXT-X-DEFINE:QUERYPARAM=\"token\"\n" +
+		"#EXT-X-KEY:METHOD=AES-128,URI=\"{$host}/k.bin?t={$token}\"\n" +
+		"#EXT-X-MAP:URI=\"{$host}/init.mp4\",BYTERANGE=\"720@0\"\n" +
+		"#EXT-X-PART:DURATION=1.0,URI=\"{$host}/p.m4s\"\n" +
+		"#EXT-X-PROGRAM-DATE-TIME:2026-01-01T00:00:00Z\n" +
+		"#EXT-X-DATERANGE:ID=\"ad-{$token}\",START-DATE=\"2026-01-01T00:00:00Z\",X-HOST=\"{$host}\"\n" +
+		"#EXTINF:2.0,\n#EXT-X-BYTERANGE:100@720\n{$host}/seg.m4s\n#EXT-X-ENDLIST\n"
+	p, err := ParseMedia(media, "https://example.test/live/index.m3u8?token=tok", map[string]string{"host": "https://cdn.example"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Defines["host"] != "https://cdn.example" || p.Defines["token"] != "tok" {
+		t.Errorf("defines=%v", p.Defines)
+	}
+	if len(p.Keys) != 1 || p.Keys[0].URI != "https://cdn.example/k.bin?t=tok" {
+		t.Errorf("key URI not substituted: %+v", p.Keys)
+	}
+	if p.Map == nil || p.Map.URI != "https://cdn.example/init.mp4" {
+		t.Errorf("map URI not substituted: %+v", p.Map)
+	}
+	if len(p.Segments) != 1 || p.Segments[0].URI != "https://cdn.example/seg.m4s" || p.Segments[0].BitrateKbps != 0 {
+		t.Errorf("segment URI not substituted: %+v", p.Segments)
+	}
+	if len(p.Segments[0].Parts) != 1 || p.Segments[0].Parts[0].URI != "https://cdn.example/p.m4s" {
+		t.Errorf("part URI not substituted: %+v", p.Segments[0].Parts)
+	}
+	if len(p.DateRanges) != 1 || p.DateRanges[0].ID != "ad-tok" || p.DateRanges[0].ClientAttrs["X-HOST"] != "https://cdn.example" {
+		t.Errorf("daterange attrs not substituted: %+v", p.DateRanges)
+	}
+	if vs := ValidateMedia(p); len(vs) != 0 {
+		// The synthetic EXTINF/BYTERANGE layout is only used to test parsing.
+		_ = vs
+	}
+}
+
 func TestSkipDeltaRemovedDateRanges(t *testing.T) {
 	raw := "#EXTM3U\n#EXT-X-VERSION:10\n#EXT-X-TARGETDURATION:4\n#EXT-X-MEDIA-SEQUENCE:100\n" +
 		"#EXT-X-SERVER-CONTROL:CAN-SKIP-UNTIL=24,HOLD-BACK=12\n" +

@@ -188,6 +188,7 @@ type MediaPlaylist struct {
 	Defines               map[string]string
 	LastPDT               time.Time
 	LastPDTEnd            time.Time
+	BaseURL               string
 	Raw                   string
 }
 
@@ -417,6 +418,23 @@ func ParseAttrs(s string) map[string]string {
 	return out
 }
 
+// substituteAttrs applies EXT-X-DEFINE variable substitution to quoted-string
+// attribute values on a parsed tag line. Variable names on EXT-X-DEFINE itself
+// (NAME/IMPORT/QUERYPARAM) are identifiers and are never substituted.
+func substituteAttrs(tag string, attrs map[string]string, vars map[string]string) {
+	if len(vars) == 0 {
+		return
+	}
+	for k, v := range attrs {
+		if tag == "#EXT-X-DEFINE" && (k == "NAME" || k == "IMPORT" || k == "QUERYPARAM") {
+			continue
+		}
+		if strings.Contains(v, "{$") || strings.Contains(v, "${") {
+			attrs[k] = Substitute(v, vars)
+		}
+	}
+}
+
 // Substitute applies EXT-X-DEFINE variable substitution. RFC 8216bis
 // defines the Variable Reference syntax as "{$name}" (0x7B 0x24); the legacy
 // "${name}" form is also accepted for compatibility with older playlists.
@@ -530,6 +548,7 @@ func ParseMaster(raw, baseURL string) (*Master, error) {
 		if strings.HasPrefix(line, "#EXT") {
 			tag, attrStr := splitTag(line)
 			attrs := ParseAttrs(attrStr)
+			substituteAttrs(tag, attrs, vars)
 			switch tag {
 			case "#EXT-X-VERSION":
 				m.Version = atoiDefault(strings.TrimSpace(attrStr), 1)
@@ -710,7 +729,7 @@ func parsePDT(s string) (time.Time, bool) {
 // ParseMedia parses a media playlist. importedVars comes from the master's
 // EXT-X-DEFINE (may be nil).
 func ParseMedia(raw, baseURL string, importedVars map[string]string) (*MediaPlaylist, error) {
-	p := &MediaPlaylist{Version: 1, Defines: map[string]string{}, Raw: raw}
+	p := &MediaPlaylist{Version: 1, Defines: map[string]string{}, BaseURL: baseURL, Raw: raw}
 	vars := map[string]string{}
 	for k, v := range importedVars {
 		vars[k] = v
@@ -824,6 +843,7 @@ func ParseMedia(raw, baseURL string, importedVars map[string]string) (*MediaPlay
 		}
 		tag, attrStr := splitTag(line)
 		attrs := ParseAttrs(attrStr)
+		substituteAttrs(tag, attrs, vars)
 		switch tag {
 		case "#EXT-X-VERSION":
 			p.Version = atoiDefault(strings.TrimSpace(attrStr), 1)
@@ -856,6 +876,7 @@ func ParseMedia(raw, baseURL string, importedVars map[string]string) (*MediaPlay
 			if imp := attrs["IMPORT"]; imp != "" {
 				if v, ok := importedVars[imp]; ok {
 					vars[imp] = v
+					p.Defines[imp] = v
 				}
 			} else {
 				defineVars(attrs, vars, baseURL)

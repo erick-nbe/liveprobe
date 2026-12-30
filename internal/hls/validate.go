@@ -3,6 +3,7 @@ package hls
 import (
 	"fmt"
 	"math"
+	"net/url"
 	"regexp"
 	"sort"
 	"strconv"
@@ -212,6 +213,25 @@ func addVersionReq(reqs map[int]map[string]bool, v int, reason string) {
 		reqs[v] = map[string]bool{}
 	}
 	reqs[v][reason] = true
+}
+
+func defineSelectorCount(attrs map[string]string) int {
+	n := 0
+	for _, k := range []string{"NAME", "IMPORT", "QUERYPARAM"} {
+		if _, ok := attrs[k]; ok {
+			n++
+		}
+	}
+	return n
+}
+
+func queryParamHas(baseURL, name string) bool {
+	u, err := url.Parse(baseURL)
+	if err != nil {
+		return false
+	}
+	vals, ok := u.Query()[name]
+	return ok && len(vals) > 0 && vals[0] != ""
 }
 
 func validateStartTag(c *vcollector, ln plLine) {
@@ -470,6 +490,11 @@ func ValidateMaster(m *Master) []Violation {
 			validateStartTag(c, ln)
 		case "#EXT-X-DEFINE":
 			validateDefineTag(c, ln, true, defineNames, reqs)
+			if defineSelectorCount(ln.attrs) == 1 {
+				if q := ln.attrs["QUERYPARAM"]; q != "" && !queryParamHas(m.BaseURL, q) {
+					c.add("define-queryparam", fmt.Sprintf("EXT-X-DEFINE QUERYPARAM=%q is not present with a value in the playlist URI query", q))
+				}
+			}
 		case "#EXT-X-STREAM-INF":
 			if pendingStream {
 				c.add("stream-uri", fmt.Sprintf("EXT-X-STREAM-INF at line %d has no following URI line", pendingLine))
@@ -935,6 +960,16 @@ func ValidateMedia(p *MediaPlaylist) []Violation {
 			validateStartTag(c, ln)
 		case "#EXT-X-DEFINE":
 			validateDefineTag(c, ln, false, defineNames, reqs)
+			if defineSelectorCount(ln.attrs) == 1 {
+				if imp := ln.attrs["IMPORT"]; imp != "" {
+					if _, ok := p.Defines[imp]; !ok {
+						c.add("define-import", fmt.Sprintf("EXT-X-DEFINE IMPORT=%q is not defined in the multivariant playlist", imp))
+					}
+				}
+				if q := ln.attrs["QUERYPARAM"]; q != "" && !queryParamHas(p.BaseURL, q) {
+					c.add("define-queryparam", fmt.Sprintf("EXT-X-DEFINE QUERYPARAM=%q is not present with a value in the playlist URI query", q))
+				}
+			}
 		case "#EXT-X-TARGETDURATION":
 			if n, err := strconv.Atoi(strings.TrimSpace(ln.attr)); err != nil || n < 0 {
 				c.add("targetdur", fmt.Sprintf("EXT-X-TARGETDURATION %q must be a decimal-integer", ln.attr))

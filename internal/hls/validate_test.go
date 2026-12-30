@@ -42,7 +42,7 @@ func mustParseMasterRaw(t *testing.T, raw string) *Master {
 
 func mustParseMediaRaw(t *testing.T, raw string) *MediaPlaylist {
 	t.Helper()
-	p, err := ParseMedia(raw, "https://example.test/live/index.m3u8", nil)
+	p, err := ParseMedia(raw, "https://example.test/live/index.m3u8?token=abc", nil)
 	if err != nil {
 		t.Fatalf("ParseMedia: %v", err)
 	}
@@ -510,13 +510,35 @@ func TestValidateMediaDefine(t *testing.T) {
 {$local}.ts
 #EXT-X-ENDLIST
 `
-	m := &Master{Defines: map[string]string{"mastervar": "m"}}
-	_ = m
-	p := mustParseMediaRaw(t, raw)
+	p, err := ParseMedia(raw, "https://example.test/live/index.m3u8?token=abc", map[string]string{"mastervar": "m"})
+	if err != nil {
+		t.Fatal(err)
+	}
 	vs := ValidateMedia(p)
-	// IMPORT is allowed in media playlists; duplicates/bad attr combinations are not.
-	if hasViolation(vs, "define-import") {
-		t.Errorf("IMPORT must be allowed in media playlists: %s", violationSummary(vs))
+	// Resolved IMPORT/QUERYPARAM are allowed; duplicates/bad attr combinations are not.
+	for _, code := range []string{"define-import", "define-queryparam"} {
+		if hasViolation(vs, code) {
+			t.Errorf("resolved %s must be allowed in media playlists: %s", code, violationSummary(vs))
+		}
 	}
 	checkViolationCodes(t, vs, "define")
+
+	// Unresolved IMPORT and QUERYPARAM are reported (RFC 8216bis requires the parser to fail).
+	raw2 := "#EXTM3U\n#EXT-X-VERSION:11\n#EXT-X-TARGETDURATION:4\n" +
+		"#EXT-X-DEFINE:IMPORT=\"missing\"\n#EXT-X-DEFINE:QUERYPARAM=\"absent\"\n" +
+		"#EXTINF:2.0,\na.ts\n#EXT-X-ENDLIST\n"
+	p2, err := ParseMedia(raw2, "https://example.test/live/index.m3u8?token=abc", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkViolationCodes(t, ValidateMedia(p2), "define-import", "define-queryparam")
+
+	// Master playlist unresolved QUERYPARAM is reported too.
+	mraw := "#EXTM3U\n#EXT-X-VERSION:11\n#EXT-X-DEFINE:QUERYPARAM=\"absent\"\n" +
+		"#EXT-X-STREAM-INF:BANDWIDTH=1000\nv.m3u8\n"
+	m2, err := ParseMaster(mraw, "https://example.test/master.m3u8")
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkViolationCodes(t, ValidateMaster(m2), "define-queryparam")
 }
