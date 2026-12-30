@@ -84,6 +84,10 @@ func TestPreview(t *testing.T) {
 			if len(iss) > 0 {
 				m.modal = m.buildIssueModal(iss[clamp(m.cursor[tabIssues], 0, len(iss)-1)])
 			}
+		case tabConformance:
+			if rows := m.conformanceRows(); len(rows) > 0 {
+				m.modal = m.buildConformanceModal(rows[clamp(m.cursor[tabConformance], 0, len(rows)-1)].check)
+			}
 		}
 		if m.modal == nil {
 			// Tabs without data/selection fall back to the glossary modal so

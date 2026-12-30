@@ -9,13 +9,14 @@ import (
 )
 
 var tabTooltips = map[tabID]string{
-	tabOverview: "Overview — stream health, throughput, latency, codecs and protocol features",
-	tabVariants: "Variants — declared vs measured renditions, codecs, resolution and bitrate",
-	tabABR:      "ABR ladder — bandwidth steps, measured bitrate and switching checks",
-	tabSegments: "Segments — downloaded segments/parts/prefetch with timing and payload analysis",
-	tabPreview:  "Preview — terminal rendering of thumbnail/image frames and tile sprites",
-	tabManifest: "Manifest — parsed playlist/MPD sections, features and raw text",
-	tabIssues:   "Issues — validation findings sorted by severity",
+	tabOverview:    "Overview — stream health, throughput, latency, codecs and protocol features",
+	tabVariants:    "Variants — declared vs measured renditions, codecs, resolution and bitrate",
+	tabABR:         "ABR ladder — bandwidth steps, measured bitrate and switching checks",
+	tabSegments:    "Segments — downloaded segments/parts/prefetch with timing and payload analysis",
+	tabPreview:     "Preview — terminal rendering of thumbnail/image frames and tile sprites",
+	tabManifest:    "Manifest — parsed playlist/MPD sections, features and raw text",
+	tabIssues:      "Issues — validation findings sorted by severity",
+	tabConformance: "Conformance — Apple HLS / RFC 8216bis and DASH-IF checklist with evidence",
 }
 
 // hotspot is a clickable/tooltip region in screen cell coordinates.
@@ -173,6 +174,11 @@ func (m *Model) handleWheel(dy int) {
 		if len(issues) > 0 {
 			m.cursor[tabIssues] = clamp(m.cursor[tabIssues]+dy, 0, len(issues)-1)
 		}
+	case tabConformance:
+		rows := m.conformanceRows()
+		if len(rows) > 0 {
+			m.cursor[tabConformance] = clamp(m.cursor[tabConformance]+dy, 0, len(rows)-1)
+		}
 	case tabPreview:
 		if len(m.previewItems()) > 0 {
 			m.advancePreview(dy)
@@ -264,6 +270,17 @@ func (m *Model) activateHotspot(id string) {
 				} else {
 					m.cursor[tabSegments] = n
 					m.segKey = rows[n].key
+				}
+			}
+		}
+	case strings.HasPrefix(id, "row:conformance:"):
+		if n, err := strconv.Atoi(strings.TrimPrefix(id, "row:conformance:")); err == nil {
+			rows := m.conformanceRows()
+			if n >= 0 && n < len(rows) {
+				if m.cursor[tabConformance] == n {
+					m.modal = m.buildConformanceModal(rows[n].check)
+				} else {
+					m.cursor[tabConformance] = n
 				}
 			}
 		}

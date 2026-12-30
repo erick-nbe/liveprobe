@@ -35,10 +35,11 @@ const (
 	tabPreview
 	tabManifest
 	tabIssues
+	tabConformance
 	tabCount
 )
 
-var tabNames = []string{"Overview", "Variants", "ABR", "Segments", "Preview", "Manifest", "Issues"}
+var tabNames = []string{"Overview", "Variants", "ABR", "Segments", "Preview", "Manifest", "Issues", "Conformance"}
 
 type modalState struct {
 	title  string
@@ -72,6 +73,7 @@ type Model struct {
 	segFilterVar   int // -1 = all, else variant index
 	segFilterKind  int // 0 all, 1 segment, 2 part, 3 prefetch, 4 init
 	issueFilter    int // 0 all, 1 issues (warn+error), 2 errors only, 3 info
+	confFilter     int // 0 all, 1 problems only, 2 passes only
 	manifestIdx    int
 	manifestScroll int
 	modal          *modalState
@@ -226,6 +228,11 @@ func (m *Model) clampCursors() {
 		if m.manifestIdx < 0 {
 			m.manifestIdx = 0
 		}
+	}
+	if rows := m.conformanceRows(); len(rows) == 0 {
+		m.cursor[tabConformance] = 0
+	} else if m.cursor[tabConformance] >= len(rows) {
+		m.cursor[tabConformance] = len(rows) - 1
 	}
 	if m.previewLayout <= 0 {
 		m.previewLayout = 4
@@ -481,6 +488,8 @@ func (m *Model) handleDashKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.handleManifestKeys(key)
 	case tabIssues:
 		m.handleIssueKeys(key)
+	case tabConformance:
+		m.handleConformanceKeys(key)
 	}
 	return m, nil
 }

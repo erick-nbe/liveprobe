@@ -18,6 +18,9 @@ var glossaryEntries = []glossaryEntry{
 	{"Variant", "One rendition/representation discovered in the manifest (video, audio, subtitle, iframe, image) probed separately."},
 	// Protocols and manifests
 	{"HLS", "HTTP Live Streaming (RFC 8216/8216bis): Apple's segmented streaming protocol based on M3U8 playlists."},
+	{"RFC 8216bis", "HTTP Live Streaming 2nd Edition (draft-pantos-hls-rfc8216bis): playlist tags, LL-HLS, Content Steering and validation requirements."},
+	{"DASH-IF IOP", "DASH Industry Forum Interoperability Points: profiles and guidelines built on ISO/IEC 23009-1, validated by the conformance checklist."},
+	{"Conformance", "Structured Apple HLS / DASH-IF compliance checklist derived from the live snapshot: pass, warn, fail, info, n/a or pending with evidence."},
 	{"LL-HLS", "Low-Latency HLS: HLS extension using partial segments (EXT-X-PART), preload hints and blocking playlist reload to reduce latency."},
 	{"LHLS", "Low-latency HLS legacy approach using chunked transfer and EXT-X-PREFETCH / X-Prefetch (Twitch/IVS, Kick)."},
 	{"DASH", "Dynamic Adaptive Streaming over HTTP (ISO/IEC 23009-1): XML MPD manifest plus segmented media."},

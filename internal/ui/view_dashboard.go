@@ -147,6 +147,8 @@ func (m *Model) viewDashboard() string {
 			body = m.viewManifest(bodyH)
 		case tabIssues:
 			body = m.viewIssues(bodyH)
+		case tabConformance:
+			body = m.viewConformance(bodyH)
 		default:
 			body = ""
 		}
@@ -253,7 +255,7 @@ func (m *Model) viewHeader() string {
 	return panel("", []string{line1, line2}, w, 4, colBorder, false)
 }
 
-var tabShortNames = []string{"Ovw", "Var", "ABR", "Seg", "Prv", "Mfd", "Iss"}
+var tabShortNames = []string{"Ovw", "Var", "ABR", "Seg", "Prv", "Mfd", "Iss", "Cnf"}
 
 func (m *Model) viewTabs() string {
 	type btn struct {
@@ -275,11 +277,11 @@ func (m *Model) viewTabs() string {
 	}
 	var btns []btn
 	switch {
-	case m.width >= 78:
+	case m.width >= 126:
 		btns = allBtns
-	case m.width >= 56:
+	case m.width >= 120:
 		btns = []btn{allBtns[0], allBtns[1], allBtns[3]}
-	case m.width >= 44:
+	case m.width >= 72:
 		btns = []btn{allBtns[0], allBtns[3]}
 	default:
 		btns = []btn{allBtns[3]}
@@ -399,22 +401,24 @@ func (m *Model) viewFooter() string {
 	var hints string
 	switch m.tab {
 	case tabOverview:
-		hints = "[1-7/tab] tabs  [p] pause  [e] export  [n] new  [?] help  [q] quit"
+		hints = "[1-8/tab] tabs  [p] pause  [e] export  [n] new  [?] help  [q] quit"
 	case tabVariants:
-		hints = "[↑↓/jk] select  [enter] details  [1-7/tab] tabs  [p] pause  [e] export  [n] new  [?] help  [q] quit"
+		hints = "[↑↓/jk] select  [enter] details  [1-8/tab] tabs  [p] pause  [e] export  [n] new  [?] help  [q] quit"
 	case tabABR:
-		hints = "[↑↓/jk] select rung  [enter] details  [1-7/tab] tabs  [e] export  [?] help  [q] quit"
+		hints = "[↑↓/jk] select rung  [enter] details  [1-8/tab] tabs  [e] export  [?] help  [q] quit"
 	case tabSegments:
 		hints = "[↑↓/jk] select  [enter] details  [v] variant  [t] kind  [c] clear filters  [p] pause  [e] export  [?] help  [q] quit"
 	case tabPreview:
 		hints = "[arrows/hjkl] cell  [pgup/pgdn/[]] page  [g] grid  [space] play  [enter] zoom  [e] export  [?] help  [q] quit"
 	case tabManifest:
-		hints = "[←→/hl] switch manifest  [↑↓] scroll  [enter] raw/details  [1-7/tab] tabs  [e] export  [?] help  [q] quit"
+		hints = "[←→/hl] switch manifest  [↑↓] scroll  [enter] raw/details  [1-8/tab] tabs  [e] export  [?] help  [q] quit"
 	case tabIssues:
-		hints = "[↑↓/jk] select  [enter] details  [s] severity filter  [1-7/tab] tabs  [e] export  [?] help  [q] quit"
+		hints = "[↑↓/jk] select  [enter] details  [s] severity filter  [1-8/tab] tabs  [e] export  [?] help  [q] quit"
+	case tabConformance:
+		hints = "[↑↓/jk] select  [enter] details  [f] filter  [1-8/tab] tabs  [e] export  [?] help  [q] quit"
 	}
 	if swidth(hints) > m.width-2 {
-		hints = "[1-7] tabs [↑↓] select [enter] details [?] help [q] quit"
+		hints = "[1-8] tabs [↑↓] select [enter] details [?] help [q] quit"
 	}
 	return padRight(" "+stFaint.Render(hints), m.width)
 }
