@@ -792,9 +792,6 @@ func validatePeriodsRaw(c *vcollector, mpd *valMPD, doc *MPD, dynamic bool) {
 		} else if dynamic {
 			c.add("period-id", pc+" requires @id in a dynamic MPD")
 		}
-		if len(p.AdaptationSets) == 0 && p.Href == "" {
-			c.add("period-empty", pc+" must contain at least one AdaptationSet")
-		}
 		checkXLink(c, pc, p.Href, p.Actuate)
 		if p.Start != "" {
 			checkDurationAttr(c, pc, "start", p.Start, true)

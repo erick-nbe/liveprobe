@@ -169,10 +169,8 @@ func TestValidateDASHRulesBase(t *testing.T) {
 
 func TestValidateDASHPeriodAdaptationRules(t *testing.T) {
 	rep := `<SegmentTemplate media="s$Number$.m4s" duration="2" initialization="i.mp4"/><Representation id="v" bandwidth="1000"/>`
-	// Empty period, dynamic missing Period id, duplicate Period ids, invalid durations.
-	raw := `<MPD ` + dashNS + ` type="static" mediaPresentationDuration="PT4S" minBufferTime="PT2S"><Period></Period></MPD>`
-	checkDashViolationCodes(t, Validate(mustParseDashValidate(t, raw)), "period-empty")
-	raw = `<MPD ` + dashNS + ` type="dynamic" availabilityStartTime="2026-01-01T00:00:00Z" publishTime="2026-01-01T00:00:00Z" minimumUpdatePeriod="PT2S" minBufferTime="PT2S"><Period start="bad" duration="bad"><AdaptationSet mimeType="video/mp4">` + rep + `</AdaptationSet></Period></MPD>`
+	// Dynamic missing Period id, duplicate Period ids, invalid durations.
+	raw := `<MPD ` + dashNS + ` type="dynamic" availabilityStartTime="2026-01-01T00:00:00Z" publishTime="2026-01-01T00:00:00Z" minimumUpdatePeriod="PT2S" minBufferTime="PT2S"><Period start="bad" duration="bad"><AdaptationSet mimeType="video/mp4">` + rep + `</AdaptationSet></Period></MPD>`
 	checkDashViolationCodes(t, Validate(mustParseDashValidate(t, raw)), "period-id", "duration")
 	raw = `<MPD ` + dashNS + ` type="static" mediaPresentationDuration="PT8S" minBufferTime="PT2S"><Period id="p" start="PT0S" duration="PT4S"><AdaptationSet mimeType="video/mp4">` + rep + `</AdaptationSet></Period><Period id="p" start="PT6S" duration="PT2S"><AdaptationSet mimeType="video/mp4">` + rep + `</AdaptationSet></Period></MPD>`
 	checkDashViolationCodes(t, Validate(mustParseDashValidate(t, raw)), "period-id")
