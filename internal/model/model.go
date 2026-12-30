@@ -71,38 +71,39 @@ type ManifestInfo struct {
 
 // Track carries codec and format information for one elementary track.
 type Track struct {
-	Kind        string  `json:"kind"` // video, audio, subtitle, metadata, unknown
-	Codec       string  `json:"codec,omitempty"`
-	Family      string  `json:"family,omitempty"` // h264, hevc, av1, vp9, aac, mp3, ac3, ...
-	Profile     string  `json:"profile,omitempty"`
-	Level       string  `json:"level,omitempty"`
-	Width       int     `json:"width,omitempty"`
-	Height      int     `json:"height,omitempty"`
-	FPS         float64 `json:"fps,omitempty"`
-	BitDepth    int     `json:"bit_depth,omitempty"`
-	Chroma      string  `json:"chroma,omitempty"`
-	ColorPrim   string  `json:"color_primaries,omitempty"`
-	Transfer    string  `json:"transfer,omitempty"`
-	Matrix      string  `json:"matrix,omitempty"`
-	HDR         string  `json:"hdr,omitempty"`
-	SampleRate  int     `json:"sample_rate,omitempty"`
-	Channels    int     `json:"channels,omitempty"`
-	BitrateKbps int     `json:"bitrate_kbps,omitempty"`
-	ChannelCfg  string  `json:"channel_config,omitempty"`
-	Lang        string  `json:"lang,omitempty"`
-	Timescale   uint32  `json:"timescale,omitempty"`
-	TrackID     uint32  `json:"track_id,omitempty"`
-	Encrypted   bool    `json:"encrypted,omitempty"`
-	EncScheme   string  `json:"encryption_scheme,omitempty"`
-	EncOriginal string  `json:"encryption_original,omitempty"`
-	Role        string  `json:"role,omitempty"`
-	Mime        string  `json:"mime,omitempty"`
-	PID         int     `json:"pid,omitempty"`
-	StreamType  int     `json:"stream_type,omitempty"`
-	Duration    float64 `json:"duration,omitempty"`
-	FrameCount  int     `json:"frame_count,omitempty"`
-	RawConfig   string  `json:"raw_config,omitempty"`
-	LCEVC       bool    `json:"lcevc,omitempty"`
+	Kind         string   `json:"kind"` // video, audio, subtitle, metadata, unknown
+	Codec        string   `json:"codec,omitempty"`
+	Family       string   `json:"family,omitempty"` // h264, hevc, av1, vp9, aac, mp3, ac3, ...
+	Profile      string   `json:"profile,omitempty"`
+	Level        string   `json:"level,omitempty"`
+	Width        int      `json:"width,omitempty"`
+	Height       int      `json:"height,omitempty"`
+	FPS          float64  `json:"fps,omitempty"`
+	BitDepth     int      `json:"bit_depth,omitempty"`
+	Chroma       string   `json:"chroma,omitempty"`
+	ColorPrim    string   `json:"color_primaries,omitempty"`
+	Transfer     string   `json:"transfer,omitempty"`
+	Matrix       string   `json:"matrix,omitempty"`
+	HDR          string   `json:"hdr,omitempty"`
+	SampleRate   int      `json:"sample_rate,omitempty"`
+	Channels     int      `json:"channels,omitempty"`
+	BitrateKbps  int      `json:"bitrate_kbps,omitempty"`
+	ChannelCfg   string   `json:"channel_config,omitempty"`
+	Lang         string   `json:"lang,omitempty"`
+	Timescale    uint32   `json:"timescale,omitempty"`
+	TrackID      uint32   `json:"track_id,omitempty"`
+	Encrypted    bool     `json:"encrypted,omitempty"`
+	EncScheme    string   `json:"encryption_scheme,omitempty"`
+	EncOriginal  string   `json:"encryption_original,omitempty"`
+	Role         string   `json:"role,omitempty"`
+	Mime         string   `json:"mime,omitempty"`
+	PID          int      `json:"pid,omitempty"`
+	StreamType   int      `json:"stream_type,omitempty"`
+	Duration     float64  `json:"duration,omitempty"`
+	FrameCount   int      `json:"frame_count,omitempty"`
+	RawConfig    string   `json:"raw_config,omitempty"`
+	LCEVC        bool     `json:"lcevc,omitempty"`
+	BaseTrackIDs []uint32 `json:"base_track_ids,omitempty"`
 }
 
 // Display returns a compact human readable track description.
@@ -170,25 +171,34 @@ type ChunkEvent struct {
 
 // SegmentResult is the complete probe result for one downloaded resource.
 type SegmentResult struct {
-	ID               string    `json:"id"`
-	VariantID        string    `json:"variant_id"`
-	VariantName      string    `json:"variant_name"`
-	Kind             string    `json:"kind"` // init, segment, part, prefetch, index
-	Sequence         int64     `json:"sequence,omitempty"`
-	PartIndex        int       `json:"part_index,omitempty"`
-	Order            float64   `json:"order,omitempty"`
-	URL              string    `json:"url"`
-	FinalURL         string    `json:"final_url,omitempty"`
-	Range            string    `json:"range,omitempty"`
-	DeclaredDuration float64   `json:"declared_duration,omitempty"`
-	Discontinuity    bool      `json:"discontinuity,omitempty"`
-	ProgramDateTime  time.Time `json:"program_date_time,omitempty"`
-	Encryption       string    `json:"encryption,omitempty"`
-	KeyURI           string    `json:"key_uri,omitempty"`
-	LCEVC            bool      `json:"lcevc,omitempty"`
-	DecryptedSamples int       `json:"decrypted_samples,omitempty"`
-	IsHint           bool      `json:"is_hint,omitempty"`
-	Live             bool      `json:"live,omitempty"`
+	ID                 string    `json:"id"`
+	VariantID          string    `json:"variant_id"`
+	VariantName        string    `json:"variant_name"`
+	Kind               string    `json:"kind"` // init, segment, part, prefetch, index
+	Sequence           int64     `json:"sequence,omitempty"`
+	PartIndex          int       `json:"part_index,omitempty"`
+	Order              float64   `json:"order,omitempty"`
+	URL                string    `json:"url"`
+	FinalURL           string    `json:"final_url,omitempty"`
+	Range              string    `json:"range,omitempty"`
+	DeclaredDuration   float64   `json:"declared_duration,omitempty"`
+	Discontinuity      bool      `json:"discontinuity,omitempty"`
+	ProgramDateTime    time.Time `json:"program_date_time,omitempty"`
+	Encryption         string    `json:"encryption,omitempty"`
+	KeyURI             string    `json:"key_uri,omitempty"`
+	LCEVC              bool      `json:"lcevc,omitempty"`
+	LCEVCNALs          int       `json:"lcevc_nals,omitempty"`
+	LCEVCPictures      int       `json:"lcevc_pictures,omitempty"`
+	LCEVCKeyframes     int       `json:"lcevc_keyframes,omitempty"`
+	LCEVCNoEnhancement int       `json:"lcevc_no_enhancement,omitempty"`
+	LCEVCEncodedBlocks int       `json:"lcevc_encoded_blocks,omitempty"`
+	LCEVCEncodedBytes  int       `json:"lcevc_encoded_bytes,omitempty"`
+	LCEVCParamSets     int       `json:"lcevc_parameter_sets,omitempty"`
+	LCEVCConfigErrors  int       `json:"lcevc_config_errors,omitempty"`
+	LCEVCSampleErrors  int       `json:"lcevc_sample_errors,omitempty"`
+	DecryptedSamples   int       `json:"decrypted_samples,omitempty"`
+	IsHint             bool      `json:"is_hint,omitempty"`
+	Live               bool      `json:"live,omitempty"`
 
 	Status string `json:"status"`
 	Error  string `json:"error,omitempty"`

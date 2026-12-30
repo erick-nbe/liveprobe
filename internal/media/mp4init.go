@@ -143,6 +143,15 @@ type MP4Track struct {
 	DefDuration   uint32
 	DefSize       uint32
 	DefFlags      uint32
+	// LCEVC configuration and track references
+	BaseTrackIDs    []uint32
+	LCEVCProfileIDC int
+	LCEVCLevelIDC   int
+	LCEVCChromaIDC  int
+	LCEVCBitDepth   int
+	LCEVCWidth      int
+	LCEVCHeight     int
+	LCEVCHasConfig  bool
 }
 
 // InitData returns the public InitData view of an MP4Init.
@@ -278,6 +287,15 @@ func parseTrak(trak Box) *MP4Track {
 		switch b.Type {
 		case "tkhd":
 			parseTkhd(b, tr, &tkhdW, &tkhdH)
+		case "tref":
+			for _, ref := range boxChildren(b, 0) {
+				if ref.Type != "sbas" {
+					continue
+				}
+				for i := 0; i+4 <= len(ref.Data); i += 4 {
+					tr.BaseTrackIDs = append(tr.BaseTrackIDs, binary.BigEndian.Uint32(ref.Data[i:i+4]))
+				}
+			}
 		case "mdia":
 			mdia = b
 		}
@@ -322,6 +340,7 @@ func parseTrak(trak Box) *MP4Track {
 	tr.Info.Lang = langs
 	tr.Info.TrackID = tr.ID
 	tr.Info.Timescale = tr.Timescale
+	tr.Info.BaseTrackIDs = append([]uint32(nil), tr.BaseTrackIDs...)
 	if hasStsd {
 		parseStsd(stsd, tr, tkhdW, tkhdH)
 	}
@@ -598,6 +617,7 @@ func parseLvcCBox(c Box, tr *MP4Track, sampleType string) {
 		codecName = "lvc1"
 	}
 	tr.Family = "lcevc"
+	tr.Info.Family = "lcevc"
 	tr.Info.Kind = "video"
 	tr.Info.Family = "lcevc"
 	tr.Info.Codec = codecName
@@ -615,6 +635,9 @@ func parseLvcCBox(c Box, tr *MP4Track, sampleType string) {
 	}
 	profileIDC := int(d[1])
 	levelIDC := int(d[2])
+	tr.LCEVCProfileIDC = profileIDC
+	tr.LCEVCLevelIDC = levelIDC
+	tr.LCEVCHasConfig = true
 	profileName := "Profile" + strconv.Itoa(profileIDC)
 	switch profileIDC {
 	case 0:
@@ -626,6 +649,8 @@ func parseLvcCBox(c Box, tr *MP4Track, sampleType string) {
 	chromaIDC := int(d[3] >> 6)
 	bitDepthLuma := 8 + int((d[3]>>3)&7)
 	bitDepthChroma := 8 + int(d[3]&7)
+	tr.LCEVCChromaIDC = chromaIDC
+	tr.LCEVCBitDepth = bitDepthLuma
 	tr.Info.BitDepth = bitDepthLuma
 	chromaName := codec.ChromaName(chromaIDC, false)
 	tr.Info.Chroma = chromaName
@@ -641,6 +666,7 @@ func parseLvcCBox(c Box, tr *MP4Track, sampleType string) {
 	h := int(binary.BigEndian.Uint32(d[9:13]))
 	if w > 0 && h > 0 && w <= 32768 && h <= 32768 {
 		tr.Info.Width, tr.Info.Height = w, h
+		tr.LCEVCWidth, tr.LCEVCHeight = w, h
 	}
 	scIn, gcIn, aiIn := 0, 0, 0
 	raw := fmt.Sprintf("lvcC v1 %s L%d %dx%d chroma=%s bit=%d/%d lengthSize=%d",

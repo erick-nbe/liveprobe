@@ -679,6 +679,9 @@ func TestLCEVCDualTrackLvcC(t *testing.T) {
 	if tr.Family != "lcevc" || tr.Codec != "lvc1" || tr.Width != 1920 || tr.Height != 1080 || !tr.LCEVC {
 		t.Errorf("LCEVC lvcC track=%+v", tr)
 	}
+	if len(tr.BaseTrackIDs) != 1 || tr.BaseTrackIDs[0] != 1 {
+		t.Errorf("LCEVC sbas base track reference=%v want [1]", tr.BaseTrackIDs)
+	}
 	if tr.Profile != "LCEVC Main L2" || tr.BitDepth != 8 || tr.Chroma != "4:2:0" {
 		t.Errorf("LCEVC lvcC profile/chroma/bitdepth=%q/%q/%d", tr.Profile, tr.Chroma, tr.BitDepth)
 	}
@@ -834,4 +837,145 @@ func mustRead(t *testing.T, p string) []byte {
 		t.Fatal(err)
 	}
 	return b
+}
+
+func TestLCEVCEnhancementLayerSamples(t *testing.T) {
+	initBytes, err := os.ReadFile("../engine/testdata/lcevc/init_lvc1.mp4")
+	if err != nil {
+		t.Fatal(err)
+	}
+	segBytes, err := os.ReadFile("../engine/testdata/lcevc/seg1.m4s")
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := ParseInitFile(initBytes)
+	if id == nil || len(id.Tracks) != 1 {
+		t.Fatalf("init parse failed: %+v", id)
+	}
+	inc := NewIncremental(id, "mp4")
+	inc.Feed(segBytes)
+	res := &model.SegmentResult{}
+	inc.Finish(res)
+	if !res.Valid || res.VideoSamples != 2 || res.Keyframes != 1 || res.IDRFrames != 1 {
+		t.Fatalf("LCEVC segment base stats: valid=%v video=%d key=%d idr=%d warns=%v", res.Valid, res.VideoSamples, res.Keyframes, res.IDRFrames, res.Warnings)
+	}
+	if res.LCEVCNALs != 2 || res.LCEVCPictures != 2 || res.LCEVCKeyframes != 1 || res.LCEVCNoEnhancement != 0 ||
+		res.LCEVCEncodedBlocks != 2 || res.LCEVCEncodedBytes != 1656 || res.LCEVCParamSets != 2 ||
+		res.LCEVCConfigErrors != 0 || res.LCEVCSampleErrors != 0 {
+		t.Errorf("LCEVC layer stats wrong: nals=%d pics=%d key=%d noenh=%d encB=%d encBytes=%d params=%d cfgErr=%d sampleErr=%d",
+			res.LCEVCNALs, res.LCEVCPictures, res.LCEVCKeyframes, res.LCEVCNoEnhancement, res.LCEVCEncodedBlocks,
+			res.LCEVCEncodedBytes, res.LCEVCParamSets, res.LCEVCConfigErrors, res.LCEVCSampleErrors)
+	}
+	if len(res.Warnings) != 0 {
+		t.Errorf("valid LCEVC segment warnings=%v", res.Warnings)
+	}
+	if len(res.Frames) != 2 || res.Frames[0].SliceType != "I" || !res.Frames[0].Keyframe || !strings.Contains(res.Frames[0].NALSummary, "LCEVC IDR 5 block(s) 71B") ||
+		res.Frames[1].SliceType != "P" || res.Frames[1].Keyframe || !strings.Contains(res.Frames[1].NALSummary, "LCEVC NON-IDR 2 block(s) 1647B") {
+		t.Errorf("LCEVC frame summaries=%+v", res.Frames)
+	}
+	foundNote := false
+	for _, n := range res.Notes {
+		if strings.Contains(n, "LCEVC enhancement layer: 2 picture(s), 1 IDR, 2 encoded block(s), 1656 bytes") {
+			foundNote = true
+		}
+	}
+	if !foundNote {
+		t.Errorf("LCEVC layer note missing: %v", res.Notes)
+	}
+}
+
+func lcevcTestBlock(typ int, payload []byte) []byte {
+	size := len(payload)
+	var out []byte
+	if size < 6 {
+		out = append(out, byte((size<<5)|(typ&0x1f)))
+	} else {
+		out = append(out, byte((7<<5)|(typ&0x1f)))
+		var groups []byte
+		v := size
+		for {
+			groups = append([]byte{byte(v & 0x7f)}, groups...)
+			v >>= 7
+			if v == 0 {
+				break
+			}
+		}
+		for i := 0; i < len(groups)-1; i++ {
+			groups[i] |= 0x80
+		}
+		out = append(out, groups...)
+	}
+	return append(out, payload...)
+}
+
+func lcevcTestSample(nt int, blocks ...[]byte) []byte {
+	hdr := uint16(0x4000 | ((nt & 0x1f) << 9) | 0x1ff)
+	body := []byte{byte(hdr >> 8), byte(hdr)}
+	for _, b := range blocks {
+		body = append(body, b...)
+	}
+	body = append(body, 0x80) // rbsp trailing byte
+	sample := []byte{byte(len(body) >> 24), byte(len(body) >> 16), byte(len(body) >> 8), byte(len(body))}
+	return append(sample, body...)
+}
+
+func TestLCEVCEnhancementParserEdgeCases(t *testing.T) {
+	scPayload := []byte{0x02, 0x40}
+	gcPayload := []byte{0x35, 0x43, 0xe0, 0x80, 0x00, 0x06, 0xd8, 0x39, 0x50, 0x0f, 0xd1, 0x02, 0x49}
+	pcEnh := []byte{0x00, 0, 0, 0}
+	ed := []byte{1, 2, 3, 4, 5, 6, 7}
+	sample := lcevcTestSample(29,
+		lcevcTestBlock(0, scPayload),
+		lcevcTestBlock(1, gcPayload),
+		lcevcTestBlock(2, pcEnh),
+		lcevcTestBlock(3, ed),
+	)
+	p, err := parseLCEVCSampleData(sample, 4)
+	if err != nil {
+		t.Fatalf("parse synthetic LCEVC sample: %v", err)
+	}
+	if !p.keyframe || p.nals != 1 || p.pictures != 1 || p.noEnhancement != 0 || p.paramSetBlocks != 2 ||
+		p.encodedBlocks != 1 || p.encodedBytes != len(ed) || p.totalBlocks != 4 {
+		t.Errorf("parsed synthetic=%+v", p)
+	}
+	if !p.hasSC || p.scProfile != 0 || p.scLevel != 2 || !p.hasGC || p.gcWidth != 1920 || p.gcHeight != 1080 || p.gcChroma != 1 || p.gcBitDepth != 8 {
+		t.Errorf("parsed parameter sets=%+v", p)
+	}
+	// No-enhancement picture carries only picture_config (no encoded data).
+	skip := lcevcTestSample(28, lcevcTestBlock(2, []byte{0x80}))
+	ps, err := parseLCEVCSampleData(skip, 4)
+	if err != nil || ps.keyframe || ps.pictures != 1 || ps.noEnhancement != 1 || ps.encodedBlocks != 0 {
+		t.Errorf("no-enhancement sample=%+v err=%v", ps, err)
+	}
+	// Malformed inputs fail closed.
+	if _, err := parseLCEVCSampleData([]byte{0, 0, 0, 10, 0x7b, 0xff}, 4); err == nil {
+		t.Errorf("truncated NAL length accepted")
+	}
+	if _, err := parseLCEVCSampleData([]byte{0, 0, 0, 3, 0x00, 0x00, 0x80}, 4); err == nil {
+		t.Errorf("invalid NAL header accepted")
+	}
+	badSize := lcevcTestSample(28, []byte{0xc3, 0x00})
+	if _, err := parseLCEVCSampleData(badSize, 4); err == nil || !strings.Contains(err.Error(), "size type 6") {
+		t.Errorf("size type 6 accepted: %v", err)
+	}
+	badType := lcevcTestSample(28, []byte{(1 << 5) | 7, 0x00})
+	if _, err := parseLCEVCSampleData(badType, 4); err == nil || !strings.Contains(err.Error(), "payload type 7") {
+		t.Errorf("unknown payload type accepted: %v", err)
+	}
+	// Parameter-set mismatches against lvcC are counted and warned once.
+	m := &MP4Incremental{warned: map[string]bool{}}
+	tr := &MP4Track{LengthSize: 4, LCEVCHasConfig: true, LCEVCProfileIDC: 1, LCEVCLevelIDC: 2,
+		LCEVCWidth: 1280, LCEVCHeight: 720, LCEVCChromaIDC: 1, LCEVCBitDepth: 10}
+	key, _, _, slice, summary := m.parseLCEVCSample(tr, lcevcTestSample(29,
+		lcevcTestBlock(0, scPayload), lcevcTestBlock(1, gcPayload),
+		lcevcTestBlock(2, pcEnh), lcevcTestBlock(3, ed)))
+	if !key || slice != "I" || !strings.Contains(summary, "LCEVC IDR") {
+		t.Errorf("parseLCEVCSample key=%v slice=%q summary=%q", key, slice, summary)
+	}
+	if m.lcevcConfigErrors != 3 || len(m.warnings) == 0 {
+		t.Errorf("config mismatches=%d warnings=%v", m.lcevcConfigErrors, m.warnings)
+	}
+	if m.lcevcPictures != 1 || m.lcevcEncodedBlocks != 1 || m.lcevcParamSets != 2 {
+		t.Errorf("counters after mismatch=%+v", m)
+	}
 }

@@ -108,57 +108,67 @@ type MP4Incremental struct {
 	decryptSchemeNote bool
 
 	// sample stats
-	videoSamples     int
-	audioSamples     int
-	subtitleSamples  int
-	otherSamples     int
-	keyframes        int
-	idrFrames        int
-	craFrames        int
-	hasBLA           bool
-	bframes          int
-	pframes          int
-	iframes          int
-	hasBFrames       bool
-	hasIDR           bool
-	hasCRA           bool
-	ccDetected       bool
-	lcevc            bool
-	audioFrameErrs   int
-	audioFrames      int
-	videoDurTicks    uint64
-	audioDurTicks    uint64
-	videoDurCount    int
-	audioDurCount    int
-	firstVideoSeen   bool
-	keyframeFirst    bool
-	timelineSet      bool
-	videoTimelineSet bool
-	audioTimelineSet bool
-	timelineStart    float64
-	timelineEnd      float64
-	ptsStart         float64
-	ptsEnd           float64
-	ptsSet           bool
-	dtsStart         float64
-	dtsEnd           float64
-	videoTimescale   uint32
-	audioTimescale   uint32
-	keyTimes         []float64
-	firstPTS         float64
-	lastPTS          float64
-	frames           []model.SampleInfo
-	videoTrackSeen   map[uint32]bool
-	trackSamples     map[uint32]int
-	trackDurations   map[uint32]uint64
-	trackFirstDTS    map[uint32]float64
-	trackEndDTS      map[uint32]float64
-	trackPTSMin      map[uint32]float64
-	trackPTSMax      map[uint32]float64
-	trackSet         map[uint32]bool
-	trackEndTicks    map[uint32]int64
-	prftWall         time.Time
-	prftHas          bool
+	videoSamples       int
+	audioSamples       int
+	subtitleSamples    int
+	otherSamples       int
+	keyframes          int
+	idrFrames          int
+	craFrames          int
+	hasBLA             bool
+	bframes            int
+	pframes            int
+	iframes            int
+	hasBFrames         bool
+	hasIDR             bool
+	hasCRA             bool
+	ccDetected         bool
+	lcevc              bool
+	lcevcTrack         bool
+	lcevcNals          int
+	lcevcPictures      int
+	lcevcKeyframes     int
+	lcevcNoEnhancement int
+	lcevcEncodedBlocks int
+	lcevcEncodedBytes  int
+	lcevcParamSets     int
+	lcevcConfigErrors  int
+	lcevcSampleErrors  int
+	audioFrameErrs     int
+	audioFrames        int
+	videoDurTicks      uint64
+	audioDurTicks      uint64
+	videoDurCount      int
+	audioDurCount      int
+	firstVideoSeen     bool
+	keyframeFirst      bool
+	timelineSet        bool
+	videoTimelineSet   bool
+	audioTimelineSet   bool
+	timelineStart      float64
+	timelineEnd        float64
+	ptsStart           float64
+	ptsEnd             float64
+	ptsSet             bool
+	dtsStart           float64
+	dtsEnd             float64
+	videoTimescale     uint32
+	audioTimescale     uint32
+	keyTimes           []float64
+	firstPTS           float64
+	lastPTS            float64
+	frames             []model.SampleInfo
+	videoTrackSeen     map[uint32]bool
+	trackSamples       map[uint32]int
+	trackDurations     map[uint32]uint64
+	trackFirstDTS      map[uint32]float64
+	trackEndDTS        map[uint32]float64
+	trackPTSMin        map[uint32]float64
+	trackPTSMax        map[uint32]float64
+	trackSet           map[uint32]bool
+	trackEndTicks      map[uint32]int64
+	prftWall           time.Time
+	prftHas            bool
 }
 
 // NewMP4Incremental creates an incremental fMP4 analyser. initData may be nil.
@@ -881,6 +891,8 @@ func (m *MP4Incremental) processSample(meta sampleMeta, data []byte) {
 				nalKey, nalParsedVCL, isB, sliceName, nalSummary = m.parseH264Sample(tr, data)
 			case "hevc":
 				nalKey, nalParsedVCL, isB, sliceName, nalSummary = m.parseHEVCSample(tr, data)
+			case "lcevc":
+				nalKey, nalParsedVCL, isB, sliceName, nalSummary = m.parseLCEVCSample(tr, data)
 			}
 		}
 		_ = nalParsedVCL
@@ -1584,6 +1596,15 @@ func (m *MP4Incremental) Finish(res *model.SegmentResult) {
 	res.HasCRA = m.hasCRA
 	res.CCDetected = m.ccDetected
 	res.LCEVC = m.lcevc
+	res.LCEVCNALs = m.lcevcNals
+	res.LCEVCPictures = m.lcevcPictures
+	res.LCEVCKeyframes = m.lcevcKeyframes
+	res.LCEVCNoEnhancement = m.lcevcNoEnhancement
+	res.LCEVCEncodedBlocks = m.lcevcEncodedBlocks
+	res.LCEVCEncodedBytes = m.lcevcEncodedBytes
+	res.LCEVCParamSets = m.lcevcParamSets
+	res.LCEVCConfigErrors = m.lcevcConfigErrors
+	res.LCEVCSampleErrors = m.lcevcSampleErrors
 	res.DecryptedSamples = m.decryptedSamples
 	res.VideoSamples = m.videoSamples
 	res.AudioSamples = m.audioSamples
@@ -1663,7 +1684,7 @@ func (m *MP4Incremental) Finish(res *model.SegmentResult) {
 			if cp.Kind == "video" && cp.FPS == 0 && res.FPS > 0 {
 				cp.FPS = res.FPS
 			}
-			if cp.Kind == "video" && m.lcevc {
+			if cp.Kind == "video" && (m.lcevc || m.lcevcTrack) {
 				cp.LCEVC = true
 			}
 			if cp.Timescale == 0 {
@@ -1699,6 +1720,10 @@ func (m *MP4Incremental) Finish(res *model.SegmentResult) {
 	}
 	if m.lcevc {
 		res.Notes = append(res.Notes, "LCEVC SEI detected (base layer resolution may differ from enhanced output)")
+	}
+	if m.lcevcTrack || m.lcevcPictures > 0 || m.lcevcNals > 0 {
+		res.Notes = append(res.Notes, fmt.Sprintf("LCEVC enhancement layer: %d picture(s), %d IDR, %d encoded block(s), %d bytes, %d no-enhancement picture(s)",
+			m.lcevcPictures, m.lcevcKeyframes, m.lcevcEncodedBlocks, m.lcevcEncodedBytes, m.lcevcNoEnhancement))
 	}
 	if m.decryptedSamples > 0 {
 		res.Notes = append(res.Notes, fmt.Sprintf("%d encrypted sample(s) decrypted (CENC/ClearKey)", m.decryptedSamples))
