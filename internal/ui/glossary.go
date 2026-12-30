@@ -19,7 +19,10 @@ var glossaryEntries = []glossaryEntry{
 	// Protocols and manifests
 	{"HLS", "HTTP Live Streaming (RFC 8216/8216bis): Apple's segmented streaming protocol based on M3U8 playlists."},
 	{"HLS validation", "Structural RFC 8216bis checks applied to every multivariant and media playlist; findings surface as hls-spec-* issues and the hls.playlist-structure conformance check."},
-	{"MPD validation", "Structural ISO 23009-1 / DASH-IF checks applied to every parsed MPD; findings surface as dash-spec-* issues and the dash.mpd-structure conformance check."},
+	{"MPD validation", "Structural ISO 23009-1 / DASH-IF checks plus XSD-derived validation applied to every parsed MPD; findings surface as dash-spec-* issues and the dash.mpd-structure conformance check."},
+	{"MPD XSD", "MPEG-DASH MPD XML Schema validation (ISO/IEC 23009-1 6th edition): element order/cardinality, unknown/missing/prohibited attributes, simple-type enums/patterns/lists/bounds and text content; issues surface as dash-spec-mpd-xsd-*."},
+	{"ISO DASH profiles", "ISO/IEC 23009-1 profile rules for Live, On-Demand and extended profiles: required SegmentTemplate/SegmentBase addressing, static MPD for on-demand, Period addressing restrictions and multi-video main role."},
+	{"CMAF profile", "DASH CMAF core profile (urn:mpeg:dash:profile:cmaf:2019): contentType and matching <contentType>/mp4 mimeType, segmentAlignment/subsegmentAlignment, startWithSAP 1 or 2, structural containerProfiles brand cmfc/cmf2 and self-initializing subsegmentStartsWithSAP."},
 	{"DASH descriptors", "DASH annotations parsed into the MPD model and validated: ProgramInformation, Accessibility, Viewpoint, Rating, Label/GroupLabel, ContentComponent, SubRepresentation, Subset and FramePacking."},
 	{"ProgramInformation", "DASH MPD metadata (lang, moreInformationURL, Title, Source, Copyright); multiple entries require @lang."},
 	{"ContentComponent", "DASH AdaptationSet child describing one media content component (id/lang/contentType/par/tag + accessibility/role/rating/viewpoint); id unique and must not repeat AdaptationSet @lang/@contentType/@par."},
@@ -36,7 +39,7 @@ var glossaryEntries = []glossaryEntry{
 	{"RFC 8216bis", "HTTP Live Streaming 2nd Edition (draft-pantos-hls-rfc8216bis): playlist tags, LL-HLS, Content Steering and validation requirements."},
 	{"DASH-IF IOP", "DASH Industry Forum Interoperability Points: profiles and guidelines built on ISO/IEC 23009-1, validated by the conformance checklist."},
 	{"HbbTV", "HbbTV 1.5 DASH profile (urn:hbbtv:dash:profile:isoff-live:2012): DASH-IF schematron rules forbid subsegmentAlignment=true and subsegmentStartsWithSAP 1/2, constrain SAP=3 targets, Representation BaseURL and SegmentTemplate presence, and require segmentAlignment with DASH-IF guideline."},
-	{"DVB-DASH", "ETSI TS 103 285 DVB profile: live vs on-demand extended profiles, Period.SegmentList exclusion, main roles for multiple video/audio sets, SegmentTemplate/alignment/SAP/maxSegmentDuration, BaseURL on-demand, xxx/mp4 mimeType and availabilityTimeOffset <= duration/timescale."},
+	{"DVB-DASH", "ETSI TS 103 285 DVB profile: live vs on-demand profiles, SegmentTemplate/alignment/SAP/maxSegmentDuration, xxx/mp4 mimeType, audio/video constraints, ContentProtection, stpp subtitles, TV-Anytime/SCTE-35 events, reporting, period continuity, limits, UTC timing, audio bandwidth share, codecs/resolution tables and availabilityTimeOffset <= duration/timescale."},
 	{"CTA WAVE", "CTA WAVE test-content media profile (urn:cta:wave:test-content-media-profile:2022) validated for cmaf:2019, static single-Period/single-AdaptationSet structure, ProgramInformation Source/Copyright, SegmentTemplate+SegmentTimeline without startNumber, codecs and mimeType."},
 	{"Conformance", "Structured Apple HLS / DASH-IF compliance checklist derived from the live snapshot: pass, warn, fail, info, n/a or pending with evidence."},
 	{"LL-HLS", "Low-Latency HLS: HLS extension using partial segments (EXT-X-PART), preload hints and blocking playlist reload to reduce latency."},
@@ -335,6 +338,15 @@ func (m *Model) contextGlossaryTerms() []string {
 				}
 				if is.Code == "hls-spec-interstitial" || is.Code == "hls-spec-preload" || is.Code == "interstitial-asset-list" || is.Code == "interstitial-preload" {
 					terms = append([]string{"Interstitials", "X-ASSET-LIST", "Preload Date Range", "HLS validation"}, terms...)
+				}
+				if is.Code == "dash-spec-mpd-xsd" || strings.HasPrefix(is.Code, "dash-spec-mpd-xsd-") {
+					terms = append([]string{"MPD XSD", "MPD validation"}, terms...)
+				}
+				if is.Code == "dash-spec-dash-profile" {
+					terms = append([]string{"ISO DASH profiles", "MPD validation"}, terms...)
+				}
+				if is.Code == "dash-spec-cmaf-profile" {
+					terms = append([]string{"CMAF profile", "MPD validation"}, terms...)
 				}
 				if is.Code == "dash-spec-hbbtv-profile" {
 					terms = append([]string{"HbbTV", "MPD validation"}, terms...)
