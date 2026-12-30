@@ -48,7 +48,7 @@ func main() {
 		fmt.Fprintf(fs.Output(), "LiveProbe %s — HLS / LL-HLS / LHLS / DASH / LL-DASH stream probe TUI\n\n", version)
 		fmt.Fprintf(fs.Output(), "Usage: liveprobe [flags] <manifest-url>\n\nFlags:\n")
 		fs.PrintDefaults()
-		fmt.Fprintf(fs.Output(), "\nKeys (TUI): 1-7 tabs · ↑↓/jk select · Enter details · mouse click/wheel · i glossary · p pause · e export JSON · ? help · q quit\n")
+		fmt.Fprintf(fs.Output(), "\nKeys (TUI): 1-8 tabs · ↑↓/jk select · Enter details · mouse click/wheel · i glossary · p pause · e export JSON · ? help · q quit\n")
 	}
 	var (
 		segmentsFlag    = fs.Int("segments", 3, "segments per variant (0 = all for VOD; live backfills N then follows)")
