@@ -59,7 +59,7 @@ func analyzeABR(s model.Snapshot) model.ABRReport {
 			break
 		}
 	}
-	groups := map[string][]model.ABRLadderEntry{}
+	baseGroups := map[string][]model.ABRLadderEntry{}
 	for _, v := range s.Variants {
 		var eligible bool
 		if hasVideo {
@@ -86,10 +86,6 @@ func analyzeABR(s model.Snapshot) model.ABRReport {
 		if codec == "" {
 			codec = v.Declared.Codecs
 		}
-		declared := v.Declared.Bandwidth
-		if declared <= 0 {
-			declared = v.Declared.AvgBandwidth
-		}
 		e := model.ABRLadderEntry{
 			Group: key, GroupLabel: label, VariantID: v.ID, VariantName: v.Name, Kind: v.Kind,
 			Width: w, Height: h, FPS: fps, Codec: codec, Container: v.Container, HDR: v.HDR,
@@ -114,12 +110,82 @@ func analyzeABR(s model.Snapshot) model.ABRReport {
 		if e.DeclaredBandwidth > 0 && e.MeasuredBitrateBps > 0 {
 			e.MeasuredRatio = e.MeasuredBitrateBps / float64(e.DeclaredBandwidth)
 		}
-		groups[key] = append(groups[key], e)
+		baseGroups[key] = append(baseGroups[key], e)
 	}
-	if len(groups) == 0 {
+	if len(baseGroups) == 0 {
 		rep.Label = "N/A"
 		rep.Summary = "no video/audio ladder"
 		return rep
+	}
+	baseKeys := make([]string, 0, len(baseGroups))
+	for k := range baseGroups {
+		baseKeys = append(baseKeys, k)
+	}
+	sort.Strings(baseKeys)
+	groups := map[string][]model.ABRLadderEntry{}
+	for _, bk := range baseKeys {
+		entries := baseGroups[bk]
+		baseLabel := entries[0].GroupLabel
+		families := map[string]bool{}
+		hdrSet := map[string]bool{}
+		var fpsMin, fpsMax float64
+		for _, e := range entries {
+			fam := abrCodecKey(e.Codec)
+			if fam == "" {
+				fam = "unknown"
+			}
+			families[fam] = true
+			if hdr := strings.ToUpper(strings.TrimSpace(e.HDR)); hdr != "" {
+				hdrSet[hdr] = true
+			}
+			if e.FPS > 0 {
+				if fpsMin == 0 || e.FPS < fpsMin {
+					fpsMin = e.FPS
+				}
+				if e.FPS > fpsMax {
+					fpsMax = e.FPS
+				}
+			}
+		}
+		if len(families) > 1 {
+			var fs []string
+			for f := range families {
+				fs = append(fs, f)
+			}
+			sort.Strings(fs)
+			rep.Checks = append(rep.Checks, model.ABRCheck{
+				Severity: model.SevInfo, Code: "abr-mixed-codec", Group: bk, GroupLabel: baseLabel,
+				Message: fmt.Sprintf("%s: multiple codec ladders offered (%s); validated independently", baseLabel, strings.Join(fs, ", ")),
+			})
+		}
+		if len(hdrSet) > 1 {
+			var hs []string
+			for h := range hdrSet {
+				hs = append(hs, h)
+			}
+			sort.Strings(hs)
+			rep.Checks = append(rep.Checks, model.ABRCheck{
+				Severity: model.SevInfo, Code: "abr-mixed-hdr", Group: bk, GroupLabel: baseLabel,
+				Message: fmt.Sprintf("%s: ladder mixes dynamic ranges (%s); playback may change tone mapping on switch", baseLabel, strings.Join(hs, ", ")),
+			})
+		}
+		if fpsMax > 0 && fpsMax-fpsMin > 0.5 {
+			rep.Checks = append(rep.Checks, model.ABRCheck{
+				Severity: model.SevInfo, Code: "abr-variable-fps", Group: bk, GroupLabel: baseLabel,
+				Message: fmt.Sprintf("%s: frame rate varies %.0f–%.0ffps across rungs; switching changes cadence", baseLabel, fpsMin, fpsMax),
+			})
+		}
+		for i := range entries {
+			e := entries[i]
+			fam := abrCodecKey(e.Codec)
+			if fam == "" || len(families) == 1 {
+				groups[bk] = append(groups[bk], e)
+				continue
+			}
+			e.Group = bk + "|" + fam
+			e.GroupLabel = baseLabel + " · " + fam
+			groups[e.Group] = append(groups[e.Group], e)
+		}
 	}
 	keys := make([]string, 0, len(groups))
 	for k := range groups {
@@ -150,21 +216,28 @@ func analyzeABR(s model.Snapshot) model.ABRReport {
 		rep.Groups++
 		rep.Ladder = append(rep.Ladder, l...)
 		rep.TotalRungs += len(l)
+		for i := range l {
+			e := &l[i]
+			if e.Failed > 0 || e.Errors > 0 {
+				add(model.SevWarn, "abr-rendition-health", key, label, e.VariantID,
+					fmt.Sprintf("%s: %d failed task(s) and %d validation error(s); this rung may be unavailable to players",
+						e.VariantName, e.Failed, e.Errors))
+			}
+			if (e.Segments > 0 || e.Bytes > 0) && (e.Width == 0 || e.Height == 0) {
+				add(model.SevInfo, "abr-no-resolution", key, label, e.VariantID,
+					fmt.Sprintf("%s: resolution not measured despite completed segments", e.VariantName))
+			}
+		}
 		if len(l) == 1 {
 			add(model.SevInfo, "abr-single", key, label, l[0].VariantID,
 				fmt.Sprintf("%s: single rung (%s) — no ABR switching possible", l[0].VariantName, abrEntryLabel(l[0])))
 			continue
 		}
 		seenRes := map[string]*model.ABRLadderEntry{}
-		codecSet := map[string]bool{}
-		hdrSet := map[string]bool{}
 		var kfMin, kfMax float64
-		fpsMin, fpsMax := 0.0, 0.0
 		for i := range l {
 			e := &l[i]
-			// Ladder order / duplicate resolution checks.
 			if e.Height > 0 {
-				resKey := fmt.Sprintf("%dx%d@%.1f:%s", e.Width, e.Height, e.FPS, abrCodecKey(e.Codec))
 				k := fmt.Sprintf("%dx%d@%.1f", e.Width, e.Height, e.FPS)
 				if prev := seenRes[k]; prev != nil {
 					bp, be := abrSortBandwidth(*prev), abrSortBandwidth(*e)
@@ -172,7 +245,8 @@ func analyzeABR(s model.Snapshot) model.ABRReport {
 					if bp > 0 {
 						ratio = float64(be) / float64(bp)
 					}
-					if ratio > 0 && ratio <= 1.15 {
+					sameCodec := abrCodecKey(prev.Codec) == abrCodecKey(e.Codec)
+					if sameCodec && ratio > 0 && ratio <= 1.15 {
 						add(model.SevWarn, "abr-duplicate", key, label, e.VariantID,
 							fmt.Sprintf("near-duplicate rung %s (%s) and %s (%s): %.2fx bandwidth separation",
 								prev.VariantName, abrEntryLabel(*prev), e.VariantName, abrEntryLabel(*e), ratio))
@@ -183,30 +257,6 @@ func analyzeABR(s model.Snapshot) model.ABRReport {
 				} else {
 					seenRes[k] = e
 				}
-				_ = resKey
-			}
-			if fam := abrCodecKey(e.Codec); fam != "" {
-				codecSet[fam] = true
-			}
-			if hdr := strings.ToUpper(strings.TrimSpace(e.HDR)); hdr != "" {
-				hdrSet[hdr] = true
-			}
-			if e.FPS > 0 {
-				if fpsMin == 0 || e.FPS < fpsMin {
-					fpsMin = e.FPS
-				}
-				if e.FPS > fpsMax {
-					fpsMax = e.FPS
-				}
-			}
-			if e.Failed > 0 || e.Errors > 0 {
-				add(model.SevWarn, "abr-rendition-health", key, label, e.VariantID,
-					fmt.Sprintf("%s: %d failed task(s) and %d validation error(s); this rung may be unavailable to players",
-						e.VariantName, e.Failed, e.Errors))
-			}
-			if (e.Segments > 0 || e.Bytes > 0) && (e.Width == 0 || e.Height == 0) {
-				add(model.SevInfo, "abr-no-resolution", key, label, e.VariantID,
-					fmt.Sprintf("%s: resolution not measured despite completed segments", e.VariantName))
 			}
 			if e.KeyframeInterval > 0 {
 				if kfMin == 0 || e.KeyframeInterval < kfMin {
@@ -229,28 +279,6 @@ func analyzeABR(s model.Snapshot) model.ABRReport {
 				}
 			}
 		}
-		if len(codecSet) > 1 {
-			var cs []string
-			for c := range codecSet {
-				cs = append(cs, c)
-			}
-			sort.Strings(cs)
-			add(model.SevInfo, "abr-mixed-codec", key, label, "",
-				fmt.Sprintf("%s: ladder mixes codecs (%s)", label, strings.Join(cs, ", ")))
-		}
-		if len(hdrSet) > 1 {
-			var hs []string
-			for h := range hdrSet {
-				hs = append(hs, h)
-			}
-			sort.Strings(hs)
-			add(model.SevInfo, "abr-mixed-hdr", key, label, "",
-				fmt.Sprintf("%s: ladder mixes dynamic ranges (%s); playback may change tone mapping on switch", label, strings.Join(hs, ", ")))
-		}
-		if fpsMax > 0 && fpsMax-fpsMin > 0.5 {
-			add(model.SevInfo, "abr-variable-fps", key, label, "",
-				fmt.Sprintf("%s: frame rate varies %.0f–%.0ffps across rungs; switching changes cadence", label, fpsMin, fpsMax))
-		}
 		if kfMin > 0 && kfMax/kfMin > 1.6 {
 			add(model.SevInfo, "abr-keyframe", key, label, "",
 				fmt.Sprintf("%s: keyframe interval varies %.2fs–%.2fs across rungs (GOP alignment affects switching)", label, kfMin, kfMax))
@@ -272,7 +300,11 @@ func analyzeABR(s model.Snapshot) model.ABRReport {
 				}
 			}
 			if prev.Height > 0 && cur.Height > 0 {
-				if cur.Height < prev.Height || (cur.Height == prev.Height && prev.FPS > 0 && cur.FPS > 0 && cur.FPS < prev.FPS-0.5) {
+				fpsTolerance := 0.5
+				if prev.FPS*0.05 > fpsTolerance {
+					fpsTolerance = prev.FPS * 0.05
+				}
+				if cur.Height < prev.Height || (cur.Height == prev.Height && prev.FPS > 0 && cur.FPS > 0 && cur.FPS < prev.FPS-fpsTolerance) {
 					add(model.SevWarn, "abr-order", key, label, cur.VariantID,
 						fmt.Sprintf("%s (%dx%d@%.1f) follows %s (%dx%d@%.1f) at higher bandwidth",
 							cur.VariantName, cur.Width, cur.Height, cur.FPS, prev.VariantName, prev.Width, prev.Height, prev.FPS))
@@ -291,7 +323,11 @@ func analyzeABR(s model.Snapshot) model.ABRReport {
 			rep.Infos++
 		}
 	}
-	rep.Score = 100 - rep.Warnings*12 - rep.Infos*3
+	infoPenalty := rep.Infos
+	if infoPenalty > 8 {
+		infoPenalty = 8
+	}
+	rep.Score = 100 - rep.Warnings*10 - infoPenalty
 	if rep.Score < 0 {
 		rep.Score = 0
 	}

@@ -64,23 +64,26 @@ func TestAnalyzeABRLadderValid(t *testing.T) {
 func TestAnalyzeABRDetectsAnomalies(t *testing.T) {
 	snap := model.Snapshot{
 		Variants: []model.VariantSnapshot{
-			// 1080p at 500k followed by 540k near-duplicate, then 360p at 1M (order inversion),
-			// then 1080p at 4M (3.7x gap + large resolution step from 360p).
+			// h264 ladder: 1080p at 500k (measured over declared) then 360p at 1M (order inversion).
 			abrVariant("a", "Low1080", "video", 1920, 1080, 30, "avc1.640028", 500_000),
-			abrVariant("c", "Dup1080", "video", 1920, 1080, 30, "hvc1.1.6.L120.90", 540_000),
 			abrVariant("b", "Odd360", "video", 640, 360, 30, "avc1.64001e", 1_000_000),
+			// hevc ladder: two near-duplicate 360p rungs (550k/560k) then a 4M 1080p
+			// rung: 7x gap + large resolution step + keyframe interval mismatch.
+			abrVariant("c", "Hevc360a", "video", 640, 360, 30, "hvc1.1.6.L120.90", 550_000),
+			abrVariant("e", "Hevc360b", "video", 640, 360, 30, "hvc1.1.6.L120.90", 560_000),
 			abrVariant("d", "High1080", "video", 1920, 1080, 30, "hvc1.1.6.L120.90", 4_000_000),
 		},
 	}
 	// a measured 700kbps (> declared 500k -> over declared), others 70%.
 	snap.Segments = []model.SegmentResult{
 		abrSeg("a", int64(700_000*2/8), 2, 2.0),
-		abrSeg("c", int64(540_000*0.7*2/8), 2, 4.2),
 		abrSeg("b", int64(1_000_000*0.7*2/8), 2, 2.0),
+		abrSeg("c", int64(550_000*0.7*2/8), 2, 2.0),
+		abrSeg("e", int64(560_000*0.7*2/8), 2, 4.2),
 		abrSeg("d", int64(4_000_000*0.7*2/8), 2, 2.0),
 	}
 	rep := analyzeABR(snap)
-	if rep.TotalRungs != 4 || rep.Warnings == 0 || rep.Score >= 90 {
+	if rep.TotalRungs != 5 || rep.Warnings == 0 || rep.Score >= 90 {
 		t.Fatalf("anomalies not penalized: %+v checks=%+v", rep, rep.Checks)
 	}
 	codes := map[string]int{}
