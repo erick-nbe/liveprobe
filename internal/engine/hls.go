@@ -38,6 +38,9 @@ type hlsAggregate struct {
 	sampleAES       bool
 	iframe          bool
 	images          bool
+	steering        bool
+	steeringErr     string
+	steeringDetail  string
 	altAudio        bool
 	subtitles       bool
 	independent     bool
@@ -72,6 +75,11 @@ type hlsMasterState struct {
 	refresh   int
 	etag      string
 	lastMod   string
+
+	steering   *hlsSteeringState
+	lastMaster *hls.Master
+	lastMeta   *netx.Meta
+	lastRaw    string
 }
 
 func (ms *hlsMasterState) ensureMaps() {
@@ -167,6 +175,19 @@ func (e *Engine) ingestHLSMaster(m *hls.Master) {
 	}
 	if e.hls.unknownTags == nil {
 		e.hls.unknownTags = map[string]bool{}
+	}
+	if ms := e.hlsMaster; ms != nil && ms.steering != nil {
+		e.hls.steering = true
+		e.hls.steeringErr = ms.steering.lastError
+		e.hls.steeringDetail = ms.steering.featureDetail()
+	} else if m.Steering != nil {
+		e.hls.steering = true
+		e.hls.steeringErr = ""
+		e.hls.steeringDetail = "configured"
+	} else {
+		e.hls.steering = false
+		e.hls.steeringErr = ""
+		e.hls.steeringDetail = ""
 	}
 	e.applyHLSFeaturesLocked()
 	e.version++
@@ -385,6 +406,9 @@ func (e *Engine) runHLSMasterRefresh(ms *hlsMasterState) {
 		case <-ctx.Done():
 			return
 		case now := <-ticker.C:
+			if ms.steering != nil {
+				e.hlsSteeringTick(ms)
+			}
 			if e.hlsMasterRefreshDone() {
 				return
 			}
@@ -449,13 +473,27 @@ func (e *Engine) refreshHLSMaster(ms *hlsMasterState) {
 	if resp.Meta != nil {
 		ms.etag = resp.Meta.ETag
 		ms.lastMod = resp.Meta.LastModified
+		ms.lastMeta = resp.Meta
 	}
+	ms.lastRaw = raw
+	ms.lastMaster = m
+	if m.Steering == nil {
+		ms.steering = nil
+	} else if ms.steering == nil || ms.steering.masterServerURI != m.Steering.ServerURI || ms.steering.initialPathway != m.Steering.PathwayID {
+		ms.steering = newHLSContentSteering(m.Steering)
+		e.refreshHLSSteering(ctx, ms, m, true)
+		if ms.steering.lastError != "" {
+			e.noteHLSSteeringIssue(ms, model.SevWarn, "steering-failed",
+				fmt.Sprintf("HLS Content Steering %s: %s", shortStr(ms.steering.masterServerURI, 80), ms.steering.lastError))
+		}
+	}
+	view := e.hlsMasterView(m, ms.steering)
 	e.ingestHLSMaster(m)
-	info := buildHLSMasterInfo(m, resp.Meta, ms.url, raw)
+	info := buildHLSMasterInfo(m, resp.Meta, ms.url, raw, ms.steering)
 	info.RefreshNum = ms.refresh
 	info.FetchedAt = time.Now()
 	e.updateManifest("root", info, true)
-	if added := e.registerHLSMasterVariants(m); added > 0 {
+	if added := e.registerHLSMasterVariants(&view); added > 0 {
 		e.mu.Lock()
 		e.addIssueLocked(model.SevInfo, "master-update", "", "latest",
 			fmt.Sprintf("HLS master refresh #%d added %d variant(s)/rendition(s)", ms.refresh, added))
@@ -486,14 +524,26 @@ func (e *Engine) setupHLS(body []byte, meta *netx.Meta, base string) error {
 			ms.etag, ms.lastMod = meta.ETag, meta.LastModified
 		}
 		e.hlsMaster = ms
+		ms.lastMaster = master
+		ms.lastMeta = meta
+		ms.lastRaw = raw
+		if master.Steering != nil {
+			ms.steering = newHLSContentSteering(master.Steering)
+			e.refreshHLSSteering(e.ctx, ms, master, true)
+			if ms.steering.lastError != "" {
+				e.noteHLSSteeringIssue(ms, model.SevWarn, "steering-failed",
+					fmt.Sprintf("HLS Content Steering %s: %s", shortStr(ms.steering.masterServerURI, 80), ms.steering.lastError))
+			}
+		}
+		view := e.hlsMasterView(master, ms.steering)
 		e.ingestHLSMaster(master)
 		e.mu.Lock()
 		e.head.Title = hlsTitle(master, base)
 		e.mu.Unlock()
-		info := buildHLSMasterInfo(master, meta, base, raw)
+		info := buildHLSMasterInfo(master, meta, base, raw, ms.steering)
 		info.RefreshNum = 1
 		e.updateManifest("root", info, true)
-		added := e.registerHLSMasterVariants(master)
+		added := e.registerHLSMasterVariants(&view)
 		if added == 0 {
 			return errors.New("HLS master playlist has no playable variant/rendition URIs")
 		}
@@ -1738,6 +1788,21 @@ func (e *Engine) applyHLSFeaturesLocked() {
 	}
 	if a.images {
 		e.setFeatureLocked("Images / Thumbnails", "yes", "HLS image playlist (EXT-X-IMAGE-STREAM-INF / EXT-X-IMAGES-ONLY / EXT-X-TILES)")
+	}
+	if a.steering {
+		if a.steeringErr != "" {
+			det := a.steeringDetail
+			if det == "" || !strings.Contains(det, "error=") {
+				if det == "" {
+					det = "error=" + a.steeringErr
+				} else {
+					det += " · error=" + a.steeringErr
+				}
+			}
+			e.setFeatureLocked("Content Steering", "warn", det)
+		} else {
+			e.setFeatureLocked("Content Steering", "yes", a.steeringDetail)
+		}
 	}
 	if a.altAudio {
 		e.setFeatureLocked("Alternate audio", "yes", "EXT-X-MEDIA AUDIO renditions")

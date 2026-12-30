@@ -53,7 +53,7 @@ func firstNonEmptyStr(vals ...string) string {
 	return ""
 }
 
-func buildHLSMasterInfo(m *hls.Master, meta *netx.Meta, base, raw string) *model.ManifestInfo {
+func buildHLSMasterInfo(m *hls.Master, meta *netx.Meta, base, raw string, st *hlsSteeringState) *model.ManifestInfo {
 	fetchMs := 0.0
 	status := 200
 	if meta != nil {
@@ -147,6 +147,57 @@ func buildHLSMasterInfo(m *hls.Master, meta *netx.Meta, base, raw string) *model
 			sRows = append(sRows, kv(k, shortStr(v, 90)))
 		}
 		info.Sections = append(info.Sections, model.ManifestSection{Title: "Session data", Rows: sRows})
+	}
+	if m.Steering != nil {
+		initPw := m.Steering.PathwayID
+		if initPw == "" {
+			initPw = "— (optional)"
+		}
+		csRows := []model.KV{
+			kv("Server URI", shortStr(m.Steering.ServerURI, 100)),
+			kv("Initial pathway", initPw),
+		}
+		if st != nil {
+			if st.currentPathway != "" {
+				csRows = append(csRows, kv("Applied pathway", st.currentPathway))
+			}
+			if len(st.priority) > 0 {
+				csRows = append(csRows, kv("Pathway priority", strings.Join(st.priority, " → ")))
+			}
+			if len(st.available) > 0 {
+				csRows = append(csRows, kv("Recognized pathways", strings.Join(st.available, ", ")))
+			}
+			if st.ttl > 0 {
+				csRows = append(csRows, kv("TTL", fmt.Sprintf("%.3gs", st.ttl)))
+			}
+			if st.reloadURI != "" {
+				csRows = append(csRows, kv("Reload URI", shortStr(st.reloadURI, 90)))
+			} else if st.fetchURI != "" && st.fetchURI != st.masterServerURI {
+				csRows = append(csRows, kv("Reload URI", shortStr(st.fetchURI, 90)))
+			}
+			if st.clones > 0 {
+				csRows = append(csRows, kv("Pathway clones", fmt.Sprintf("%d", st.clones)))
+			}
+			if st.fetchCount > 0 {
+				csRows = append(csRows, kv("Manifest fetches", fmt.Sprintf("%d", st.fetchCount)))
+			}
+			if st.gone {
+				csRows = append(csRows, kv("State", "disabled after HTTP 410 Gone"))
+			}
+			if st.lastError != "" {
+				csRows = append(csRows, kv("Error", st.lastError))
+			}
+		}
+		info.Sections = append(info.Sections, model.ManifestSection{Title: "Content Steering", Rows: csRows})
+		csStatus := "yes"
+		csDetail := "configured"
+		if st != nil {
+			csDetail = st.featureDetail()
+			if st.lastError != "" {
+				csStatus = "warn"
+			}
+		}
+		info.Features = append(info.Features, model.Feature{Name: "Content Steering", Status: csStatus, Detail: csDetail})
 	}
 	info.Features = append(info.Features, model.Feature{Name: "ABR", Status: map[bool]string{true: "yes", false: "no"}[len(m.Variants) > 1], Detail: fmt.Sprintf("%d variants", len(m.Variants))})
 	if len(m.IFrameVariants) > 0 {
